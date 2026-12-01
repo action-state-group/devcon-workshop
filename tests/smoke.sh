@@ -111,7 +111,7 @@ bc --relogin >/dev/null || true
 rm -rf "$bt"; ok "devcon8 brain claude: auth login + status, skip when logged in, --relogin"
 # devcon8 doctor in the image ends with its verdict (devcon-workshop#104; the thresholds are tested in test_devcon8_text.sh).
 out=$(devcon8 doctor 2>&1) || fail "devcon8 doctor exited non-zero: $out"
-grep -q "What this means:" <<<"$out" && grep -q "S08 (catching a lying node):" <<<"$out" || fail "devcon8 doctor has no verdict: $out"
+if ! { grep -q "What this means:" <<<"$out" && grep -q "S08 (catching a lying node):" <<<"$out"; }; then fail "devcon8 doctor has no verdict: $out"; fi
 ok "devcon8 doctor: ends with its verdict"
 # devcon8 trade (devcon-workshop#81): a typed address is not blocked by an earlier search, and --buy with --want is refused
 # before anything is touched. Both stop at "no mailbox yet" or at the argument check, before goose starts.

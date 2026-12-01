@@ -55,9 +55,9 @@ v=$(verdict $((7 * g - 1)) $((3 * g)))
 grep -q "probably not enough memory" <<<"$v" || fail "just under 7 GiB not reported: $v"
 grep -q "Docker Desktop > Settings > Resources > Memory" <<<"$v" || fail "no way to raise memory given: $v"
 v=$(verdict $((7 * g)) $((3 * g - 1)))
-grep -q "enough memory" <<<"$v" && grep -q "may not fit: 2 GiB free" <<<"$v" || fail "low disk not reported alone: $v"
+if ! { grep -q "): enough memory" <<<"$v" && grep -q "may not fit: 2 GiB free" <<<"$v"; }; then fail "low disk not reported alone: $v"; fi
 v=$(verdict $((2 * g)) $((1 * g)))
-grep -q "probably not enough memory" <<<"$v" && grep -q "may not fit" <<<"$v" || fail "low memory and disk together: $v"
+if ! { grep -q "probably not enough memory" <<<"$v" && grep -q "may not fit" <<<"$v"; }; then fail "low memory and disk together: $v"; fi
 for v in "$(verdict $((2 * g)) $((1 * g)))" "$(verdict $((16 * g)) $((50 * g)))"; do
   grep -q "sticker trade" <<<"$v" || fail "verdict does not name the sticker trade: $v"
 done
