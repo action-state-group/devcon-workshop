@@ -226,8 +226,10 @@ The stick's `models` folder is for S08 only; "S08 needs two model files" in the 
 
 ### `devcon8 doctor`
 
-Shows your architecture, CPUs, memory, free disk and the versions in the image, and warns when Docker
-has under 8 GB of memory.
+Shows your architecture, CPUs, memory, free disk and the versions in the image, then ends with what
+they mean for each demo ("What this means"). Only S08 runs AI models in the container, so only S08
+can run short of memory (under 7 GiB seen inside the container, a little less than Docker's 8 GB
+setting) or of disk for its model files (under 3 GiB free).
 
 ## The mesh demo
 

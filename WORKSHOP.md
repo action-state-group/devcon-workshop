@@ -143,7 +143,7 @@ docker pull ghcr.io/action-state-group/devcon-workshop:latest ; docker rm -f dev
   or change the left-hand number (for example `-p 127.0.0.1:3151:3132`, then use port 3151 below).
 
 You get a shell inside the container. Run `devcon8 doctor`. It should say `DO_NOT_TRACK=1` and
-`mesh_llm=mesh-llm 0.78.0`, and warn you if Docker has under 8 GB.
+`mesh_llm=mesh-llm 0.78.0`, and end with "What this means": whether S08 has enough memory and disk.
 
 **Keep this shell open.** Typing `exit` stops the container and every node in it, and the console
 stops answering. To step away, press `Ctrl-P` then `Ctrl-Q`. To come back later, run

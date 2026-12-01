@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# test_devcon8_text.sh: what a participant reads first (devcon-workshop#103, #105), run from the
+# test_devcon8_text.sh: what a participant reads first (devcon-workshop#103, #104, #105), run from the
 # checkout with a throwaway HOME. `devcon8 help` gives the sticker trade's steps in the order the code
 # enforces (lib/trade.sh: a brain and a mailbox first) without `join`, says what each step asks for, and
 # keeps real money separate and optional; the invite prompt says where the invite comes from and that
-# the sticker trade needs none.
+# the sticker trade needs none; `doctor` ends with a plain verdict at the memory and disk thresholds.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -45,3 +45,20 @@ done
 [ ! -e "$T/home/.devcon8/join.txt" ] || fail "join saved an empty invite"
 ok "join: says where the invite comes from, that the sticker trade needs none and pays nothing real"
 
+# doctor's verdict at and around both thresholds (7 GiB of memory, 3 GiB of free disk).
+verdict() { (D=$root HOME=$T/home; . "$root/lib/common.sh"; doctor_verdict "$1" "$2"); }
+g=$((1024 * 1024))
+v=$(verdict $((7 * g)) $((3 * g)))
+grep -q "S08 (catching a lying node): enough memory" <<<"$v" || fail "7 GiB is not enough: $v"
+grep -q "model files" <<<"$v" && fail "3 GiB free reported as too little: $v"
+v=$(verdict $((7 * g - 1)) $((3 * g)))
+grep -q "probably not enough memory" <<<"$v" || fail "just under 7 GiB not reported: $v"
+grep -q "Docker Desktop > Settings > Resources > Memory" <<<"$v" || fail "no way to raise memory given: $v"
+v=$(verdict $((7 * g)) $((3 * g - 1)))
+grep -q "enough memory" <<<"$v" && grep -q "may not fit: 2 GiB free" <<<"$v" || fail "low disk not reported alone: $v"
+v=$(verdict $((2 * g)) $((1 * g)))
+grep -q "probably not enough memory" <<<"$v" && grep -q "may not fit" <<<"$v" || fail "low memory and disk together: $v"
+for v in "$(verdict $((2 * g)) $((1 * g)))" "$(verdict $((16 * g)) $((50 * g)))"; do
+  grep -q "sticker trade" <<<"$v" || fail "verdict does not name the sticker trade: $v"
+done
+ok "doctor: verdict at the 7 GiB memory and 3 GiB disk thresholds, all four combinations"

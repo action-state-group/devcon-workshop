@@ -13,6 +13,29 @@ need_models() { # FILE...
 }
 warn() { echo "warning: $*" >&2; }
 die() { echo "devcon8: $*" >&2; exit 1; }
+
+# doctor_verdict MEM_KB DISK_KB: the plain summary `devcon8 doctor` ends with. Advice only: it says
+# what the two measurements mean for each demo and claims nothing it did not measure. Only S08 runs AI
+# models in this container (three serving nodes, lib/s08.sh), so only S08 has a memory or disk need here.
+# The container sees a little less than Docker's memory setting (a 2 GiB Colima VM shows 1.91 GiB), so
+# a setting of 8 GB passes at 7 GiB.
+doctor_verdict() {
+  local mem_kb=$1 disk_kb=$2 gib=$((1024 * 1024))
+  echo "What this means:"
+  echo "  The sticker trade, joining the mesh, S02 and the Go example run no AI model in this"
+  echo "  container, so this memory check does not apply to them."
+  if [ "$mem_kb" -ge $((7 * gib)) ]; then
+    echo "  S08 (catching a lying node): enough memory."
+  else
+    echo "  S08 (catching a lying node): probably not enough memory. It runs three AI models at once"
+    echo "  and wants Docker set to 8 GB; this container has $(awk -v k="$mem_kb" 'BEGIN {printf "%.1f", k / 1048576}') GiB. To change it:"
+    echo "  Docker Desktop > Settings > Resources > Memory, then start the container again."
+  fi
+  if [ "$disk_kb" -lt $((3 * gib)) ]; then
+    echo "  S08's two model files (1.1 GB, 'devcon8 models') may not fit: $((disk_kb / gib)) GiB free, 3 GiB wanted."
+    echo "  If they are already downloaded, this does not matter."
+  fi
+}
 triple() { case $(uname -m) in x86_64) echo x86_64-unknown-linux-gnu;; aarch64) echo aarch64-unknown-linux-gnu;; *) die "unsupported arch $(uname -m)";; esac; }
 
 # The node's config: analytics off, both plugins on. Written once; an existing file is kept, but
