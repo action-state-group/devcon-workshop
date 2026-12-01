@@ -24,10 +24,10 @@ This is checked in `bin/devcon8` and `lib/*.sh`. There is no one order to run th
 
 | Demo | Commands | Needs | Does not need |
 |---|---|---|---|
-| Setup (both demos) | `docker pull`, `docker run`, `devcon8 doctor` | Docker with 8 GB of memory, free disk (see "Disk space"), a network for the pull (or the USB stick) | |
+| Setup (both demos) | `docker pull`, `docker run`, `devcon8 doctor` | Docker, free disk (see "Disk space"), a network for the pull (or the USB stick) | |
 | Mesh: S02 | `devcon8 s02` | The container with port 8080 published. Offline. | Models, the invite, any login |
 | Mesh: join | `devcon8 join`, `devcon8 node`, `devcon8 brain mesh` | The invite you are handed at the workshop, a network to the demo mesh, port 3141 published for the console | Models, any login. `brain mesh` needs the running node, so `join` first |
-| Mesh: S08 | `devcon8 models`, then `devcon8 s08 ...` | The two model files (`models` downloads 1.1 GB from huggingface.co, or copies them from the USB stick), ports 9611-9614 published for the Evidence pages | The invite, any login. The four nodes are on a private mesh inside the container |
+| Mesh: S08 | `devcon8 models`, then `devcon8 s08 ...` | Docker's memory set to 8 GB (it runs three AI models), the two model files (`models` downloads 1.1 GB from huggingface.co, or copies them from the USB stick), ports 9611-9614 published for the Evidence pages | The invite, any login. The four nodes are on a private mesh inside the container |
 | Goose | `devcon8 brain claude\|codex`, `devcon8 nanda <email>`, then `devcon8 trade` | A Claude or ChatGPT login (`brain`), an email address that can receive a six-digit code (`nanda`), a network to Agent Box and the NANDA Index. `trade` needs both `brain claude\|codex` and `nanda` done first | The invite, the models, any published port |
 | Goose, real Lightning (optional; `latest`, not the slim tag) | `devcon8 wallet`, `devcon8 lightning --price-sats P --per-payment-sats N --total-sats T`, `devcon8 trade --pay lexe` | Everything the goose demo needs, plus your own lexe wallet and your caps set with `devcon8 lightning` (`trade --pay lexe` refuses without them); to buy, sats in the wallet (real money), and selling needs no funds | The mesh node: `--pay lexe` runs through `lexe-sidecar`, with no `join` |
 | Go SDK | `devcon8 go-seal` | The container only. It builds offline. | A network, logins, models |
@@ -41,8 +41,9 @@ Everything here is needed by every demo.
 
 ### Before you start
 
-You need Docker (Docker Desktop on macOS or Windows, Docker Engine on Linux) with at least **8 GB of
-memory** for the container (Docker Desktop: Settings > Resources) and enough free disk (see "Disk space" below).
+You need Docker (Docker Desktop on macOS or Windows, Docker Engine on Linux) and enough free disk (see "Disk space" below).
+S08 (catching a lying node, in the mesh demo) runs three AI models and needs Docker's memory set to at least **8 GB**
+(Docker Desktop: Settings > Resources). The other demos run no AI model in the container and have no stated minimum.
 If you have both Colima and Docker Desktop: run `docker context ls`; if the starred context is colima, run `docker context use desktop-linux`.
 **Intel Macs are not supported.** Apple-silicon Macs use the `arm64` image; Windows and x86 Linux machines use `amd64`. `latest` is a multi-arch index with both: Docker picks yours.
 
