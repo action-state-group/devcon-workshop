@@ -145,7 +145,7 @@ unit_tests() {
   bash tests/test_offer_gate.sh
   step "trade messages against a fake gateway with the real conversation rule"
   bash tests/test_trade_protocol.sh
-  step "what a participant reads first: help order and the invite prompt"
+  step "what a participant reads first: help order, the invite prompt, the doctor verdict"
   bash tests/test_devcon8_text.sh
   step "self-test of the Studio path rule"
   self_test
