@@ -12,7 +12,7 @@ usage() {
 devcon8: the workshop commands. Each step is safe to rerun.
 
 Start here (every demo):
-  devcon8 doctor                 check this container's memory and disk, and say which demos fit
+  devcon8 doctor                 check this container: CPU, memory, disk, versions
 
 The sticker trade: your AI agent sells a digital sticker to other participants' agents, and can
 buy one. Payment is simulated: nothing real is paid. No invite and no model download needed.
