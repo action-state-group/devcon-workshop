@@ -32,7 +32,8 @@ Do steps 1 and 2 in either order, then step 3.
   Later, if you want:
   devcon8 nanda offer [--rail x402|lightning] [--history] | --remove
                                  publish your sticker offer in your public Index listing, or clear it
-  devcon8 nanda leave            remove your listing from the NANDA Index (cannot be undone)
+  devcon8 nanda leave            delete your listing from the NANDA Index for good: this mailbox
+                                 can never be listed again, so taking part again needs a new email
 
 Real money (optional, separate from the simulated trade): real bitcoin over Lightning.
   devcon8 wallet [fund --sats N | key | stop]
