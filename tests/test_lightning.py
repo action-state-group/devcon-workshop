@@ -14,6 +14,7 @@ import fake_sidecar as fake  # noqa: E402
 from fake_sidecar import Handler as Wallet, HASH, PAYEE, PREIMAGE, ln, make_invoice  # noqa: E402
 
 DIGEST = "cd" * 32
+CHECK = "ef" * 32
 INVOICE = make_invoice(500_000)
 # A real invoice from lexe-app/lexe-public (lexe-api-core tests): 50 sats, with fallback tags.
 LEXE_INVOICE = ("lnbc500n1pnapns2dq68skjqnr90pjjqstwv3ex76tyyqpp54yl0p0ezxl2qasdc0ect5tmxj9rdcxry7paszzdpfa5ka79t4jgscqpcsp5fc7u3hs62lr9d77xkwnjaa4fs2fch99lh96gh40kzgnufq2rvmks9qyysgqxqyz5vqnp4q0vzagw8x7r9eyalw35t0u6syql8rtqf9tejep0z6xrwkqrua5advrzjqv22wafr68wtchd4vzq7mj7zf2uzpv67xsaxcemfzak7wp7p0r29wz2g6uqqt5cqqcqqqqqqqqqqhwqqfqfhue440klc35tlmacewtk6sm3jxvkf8ddcvpggfqf4xj6mny6s7zvjwjqrjy4map9av4t82vtxrqlcqnedlwp67l6zw2x3ctf8a6amgp9v6j74")
@@ -48,12 +49,15 @@ class Lightning(unittest.TestCase):
         ln.CAPS, ln.SPENT = os.path.join(ln.ST, "lightning.json"), os.path.join(ln.ST, "lightning-spent.json")
         os.makedirs(ln.ST)
         self.caps(price=500, per=600, total=1000)
-        # capsulectl stand-in: writes the terms leg named by --out and records its arguments.
+        # capsulectl stand-in: writes the leg named by --out and records each call's arguments, one line a call;
+        # a file named `refuse` beside it makes `deal settle --sent` fail (the deal will not let a payment leave).
         bindir = os.path.join(t, "bin")
         os.makedirs(bindir)
         stub = os.path.join(bindir, "capsulectl")
         with open(stub, "w") as f:
-            f.write('#!/bin/sh\necho "$@" > "$(dirname "$0")/args"\nwhile [ $# -gt 0 ]; do [ "$1" = --out ] && echo "{}" > "$2"; shift; done\n')
+            f.write('#!/bin/sh\necho "$@" >> "$(dirname "$0")/args"\n'
+                    'case "$*" in *--sent*) if [ -e "$(dirname "$0")/refuse" ]; then echo "no" >&2; exit 1; fi;; esac\n'
+                    'while [ $# -gt 0 ]; do [ "$1" = --out ] && echo "{}" > "$2"; shift; done\n')
         os.chmod(stub, 0o755)
         self.path = os.environ["PATH"]
         os.environ["PATH"] = bindir + os.pathsep + self.path
@@ -82,6 +86,15 @@ class Lightning(unittest.TestCase):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "invoice.txt"), "w") as f:
             f.write((text or INVOICE) + "\n")
+        with open(os.path.join(d, "deal.json"), "w") as f:
+            json.dump({"deal_id": "deal-0123456789abcdef"}, f)
+
+    def capsulectl_calls(self):
+        try:
+            with open(os.path.join(self.tmp.name, "bin", "args")) as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
 
     def commands(self):
         return [name for _, name, _ in Wallet.calls]
@@ -100,7 +113,7 @@ class Lightning(unittest.TestCase):
 
     def test_pay_within_the_caps(self):
         self.saved_invoice()
-        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.commands(), ["pay_invoice"], "the invoice is decoded here, not by the wallet")
         self.assertEqual(self.sent(), [{"invoice": INVOICE}])
@@ -111,9 +124,10 @@ class Lightning(unittest.TestCase):
         self.assertEqual(paid["status"], "succeeded")
         spent = read_json(ln.SPENT)
         self.assertEqual(spent[HASH]["spent_msat"], 501_000)
-        with open(os.path.join(self.tmp.name, "bin", "args")) as f:
-            args = f.read()
-        self.assertIn("--amount 500000 --asset bip122:000000000019d6689c085ae165831e93/slip44:0 --asset-scale 11", args)
+        sent, settled = self.capsulectl_calls()
+        self.assertEqual(sent, f"--profile deal deal settle --deal deal-0123456789abcdef --sent --check {CHECK} --payment-ref-type ln.payment_hash")
+        self.assertTrue(settled.startswith(f"--profile deal deal settle --deal deal-0123456789abcdef --check {CHECK} --status settled --routing-fee 1000 --out "), settled)
+        self.assertTrue(os.path.exists(os.path.join(ln.DEALS, "conv_1", "outgoing", "payer-leg.json")))
         # Neither the preimage nor the invoice is printed or written outside the invoice file itself.
         for text in (out, err, self.everything_written()):
             self.assertNotIn(PREIMAGE, text)
@@ -133,18 +147,18 @@ class Lightning(unittest.TestCase):
                          (dict(ok, amount=400000), "asks 400000 msat"), (dict(ok, unit="usd_cent"), "not a Lightning price"),
                          ("not json", "damaged"), ("", "damaged"), ("[]", "damaged")):
             put(bad)
-            code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+            code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
             self.assertNotEqual(code, 0, bad)
             self.assertIn(why, err)
             self.assertEqual(self.sent(), [], "nothing is sent to the wallet")
         put(dict(ok, history="verified"))
-        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST)[0], 0)
+        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)[0], 0)
 
     def test_a_second_payment_in_one_conversation_is_refused(self):
         self.saved_invoice()
-        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST)[0], 0)
+        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)[0], 0)
         Wallet.calls = []
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("already paid", err)
         self.assertEqual(Wallet.calls, [])
@@ -152,18 +166,18 @@ class Lightning(unittest.TestCase):
     def test_over_the_per_payment_cap_nothing_is_sent(self):
         self.caps(price=500, per=400, total=1000)
         self.saved_invoice()
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("over your per-payment cap of 400 sats", err)
         self.assertEqual(self.commands(), [])
-        self.assertFalse(os.path.exists(os.path.join(ln.DEALS, "conv_1", "outgoing", "buyer-terms.json")))
+        self.assertFalse(os.path.exists(os.path.join(ln.DEALS, "conv_1", "outgoing", "payer-leg.json")))
 
     def test_over_the_total_cap_nothing_is_sent(self):
         with open(ln.SPENT, "w") as f:
             json.dump({"aa" * 32: {"status": "succeeded", "reserved_msat": 0, "spent_msat": 600_000},
                        "bb" * 32: {"status": "reserved", "reserved_msat": 1_000, "spent_msat": 0}}, f)
         self.saved_invoice()
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("over your total cap of 1000 sats", err)
         self.assertEqual(self.commands(), [])
@@ -173,22 +187,22 @@ class Lightning(unittest.TestCase):
         self.assertEqual(ln.est_fee(500_000), 4_601)
         self.caps(price=500, per=504, total=1000)
         self.saved_invoice()
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("fee is expected to be about 4601 msat more, over your per-payment cap of 504 sats", err)
         self.assertEqual(self.commands(), [])
         self.caps(price=500, per=505, total=504)
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertIn("over your total cap of 504 sats", err)
         self.assertEqual(self.commands(), [])
         self.caps(price=500, per=505, total=505)
-        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST)[0], 0)
+        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)[0], 0)
         self.assertEqual(read_json(ln.SPENT)[HASH]["reserved_msat"], 504_601)
 
     def test_a_fee_over_the_estimate_is_recorded_and_said(self):
         self.saved_invoice()
         Wallet.script["pay_invoice"] = lambda b: (200, payment(fee=9_000))
-        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertEqual(code, 0, err)
         self.assertIn("Lexe charged a fee of 9 sats, more than the 4601 msat expected", err)
         self.assertEqual(read_json(ln.SPENT)[HASH]["spent_msat"], 509_000)
@@ -196,26 +210,26 @@ class Lightning(unittest.TestCase):
 
     def test_expired_or_amountless_invoices_are_refused(self):
         self.saved_invoice(make_invoice(500_000, expiry=10))
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertIn("expired", err)
         self.saved_invoice(make_invoice(None))
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertIn("not a mainnet BOLT11 invoice with an amount", err)
         self.assertEqual(self.commands(), [])
 
     def test_no_invoice_or_no_caps(self):
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertIn("no invoice from the shop", err)
         os.remove(ln.CAPS)
         self.saved_invoice()
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertIn("no caps set", err)
         self.assertEqual(self.commands(), [])
 
     def test_a_failed_payment_releases_the_reservation(self):
         self.saved_invoice()
         Wallet.script["pay_invoice"] = lambda b: (200, payment(status="failed"))
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("Nothing was paid", err)
         self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "failed")
@@ -225,9 +239,9 @@ class Lightning(unittest.TestCase):
     def test_a_failed_invoice_is_not_paid_again(self):
         self.saved_invoice()
         Wallet.script["pay_invoice"] = lambda b: (200, payment(status="failed"))
-        self.run_ln("pay", "conv_1", "500000", DIGEST)
+        self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         Wallet.calls = []
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertIn("already failed", err)
         self.assertEqual(self.commands(), [])
         self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "failed")
@@ -244,7 +258,7 @@ class Lightning(unittest.TestCase):
             real = ln.wallet
             ln.wallet = lambda command, timeout=30, refused_ok=False: real(command, timeout=1 if command["command"] == "send" else timeout, refused_ok=refused_ok)
             try:
-                code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+                code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
             finally:
                 ln.wallet = real
             self.assertEqual(self.commands()[0], "pay_invoice", "the proxy in the environment was not used")
@@ -255,37 +269,49 @@ class Lightning(unittest.TestCase):
 
     def test_only_the_sats_the_user_approved(self):
         self.saved_invoice()
-        code, _, err = self.run_ln("pay", "conv_1", "400000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "400000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("asks 500 sats, not the 400 sats your user said yes to", err)
         self.assertEqual(self.commands(), [])
 
-    def test_a_stale_terms_leg_is_not_attached(self):
+    def test_a_payment_the_deal_refuses_never_reaches_the_wallet(self):
         self.saved_invoice()
-        out = os.path.join(ln.DEALS, "conv_1", "outgoing")
-        os.makedirs(out)
-        with open(os.path.join(out, "buyer-terms.json"), "w") as f:
-            json.dump({"settlement": {"amount": {"value": "300000"}}}, f)
-        self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST)[0], 0)
-        self.assertEqual(read_json(os.path.join(out, "buyer-terms.json")), {}, "rewritten by terms-leg for 500000 msat")
-        with open(os.path.join(self.tmp.name, "bin", "args")) as f:
-            self.assertIn("--amount 500000", f.read())
+        with open(os.path.join(self.tmp.name, "bin", "refuse"), "w"):
+            pass
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertNotEqual(code, 0)
+        self.assertIn("the deal did not let the payment leave, nothing paid", err)
+        self.assertEqual(self.commands(), [], "no send reached the wallet")
+        self.assertEqual(ln.spent_total(read_json(ln.SPENT)), 0, "the reservation was released")
+        self.assertFalse(os.path.exists(os.path.join(ln.DEALS, "conv_1", "outgoing", "payer-leg.json")))
+
+    def test_no_deal_for_the_conversation_nothing_is_paid(self):
+        self.saved_invoice()
+        os.remove(os.path.join(ln.DEALS, "conv_1", "deal.json"))
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertNotEqual(code, 0)
+        self.assertIn("no deal for this conversation yet", err)
+        self.assertEqual(self.commands(), [])
 
     def test_the_reservation_is_made_against_the_log_as_it_is_now(self):
         # Another run's reservation written after this run first read the log still counts.
         self.caps(price=500, per=600, total=1000)
         self.saved_invoice()
-        real = ln.subprocess.run
+        real = ln.over_total
+        calls = []
 
         def other_run_reserves(*a, **k):
-            with open(ln.SPENT, "w") as f:
-                json.dump({"ee" * 32: {"status": "reserved", "reserved_msat": 600_000, "spent_msat": 0}}, f)
-            return real(*a, **k)
-        ln.subprocess.run = other_run_reserves
+            r = real(*a, **k)
+            if not calls:  # after the first, unlocked look at the log
+                calls.append(1)
+                with open(ln.SPENT, "w") as f:
+                    json.dump({"ee" * 32: {"status": "reserved", "reserved_msat": 600_000, "spent_msat": 0}}, f)
+            return r
+        ln.over_total = other_run_reserves
         try:
-            code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+            code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         finally:
-            ln.subprocess.run = real
+            ln.over_total = real
         self.assertIn("over your total cap", err)
         self.assertEqual(self.commands(), [])
         self.assertIn("ee" * 32, read_json(ln.SPENT), "the other run's entry is kept")
@@ -296,6 +322,8 @@ class Lightning(unittest.TestCase):
         self.assertEqual(code, 0, err)
         r = json.loads(out)
         self.assertEqual((r["invoice_msat"], r["pays_node"], r["expired"]), (500_000, PAYEE, False))
+        self.assertEqual(r["payment_hash"], HASH, "the pay check's payment_ref")
+        self.assertNotIn(PREIMAGE, out)
         self.assertNotIn(INVOICE, out)
         self.assertEqual(self.commands(), [], "inspecting pays and asks nothing")
 
@@ -303,7 +331,7 @@ class Lightning(unittest.TestCase):
         with open(ln.CAPS, "w") as f:
             f.write("{not json")
         self.saved_invoice()
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertEqual(code, 1)
         self.assertIn("not valid JSON", err)
         self.assertEqual(self.commands(), [])
@@ -329,7 +357,7 @@ class Lightning(unittest.TestCase):
         self.assertEqual(json.loads(out)["amount_msat"], 10)
         self.saved_invoice(make_invoice(10))
         Wallet.script["pay_invoice"] = lambda b: (200, payment(amount=10, fee=0))
-        code, out, err = self.run_ln("pay", "conv_1", "10", DIGEST)
+        code, out, err = self.run_ln("pay", "conv_1", "10", DIGEST, CHECK)
         self.assertEqual(code, 0, err)
         self.assertIn("REAL Lightning payment of 10 msat", err)
         self.assertEqual(read_json(ln.SPENT)[HASH]["spent_msat"], 10)
@@ -341,7 +369,7 @@ class Lightning(unittest.TestCase):
         Wallet.script["pay_invoice"] = lambda b: (400, {"error": "Lightning payment failed"})
         failed = dict(payment(status="failed"), status_msg="could not find usable route to send payment over")
         Wallet.script["payment_by_id"] = lambda b: (200, failed)
-        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("could not find usable route", err)
         self.assertIn("Nothing was paid", err)
@@ -352,7 +380,7 @@ class Lightning(unittest.TestCase):
         self.saved_invoice()
         Wallet.script["pay_invoice"] = lambda b: (500, {"error": "timeout waiting for the provider"})
         Wallet.script["payment_by_id"] = lambda b: (200, payment())
-        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertEqual(code, 0, err)
         self.assertTrue(json.loads(out)["paid"])
         self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "succeeded")
@@ -361,14 +389,14 @@ class Lightning(unittest.TestCase):
     def test_wallet_errors_do_not_echo_the_invoice(self):
         self.saved_invoice()
         Wallet.script["pay_invoice"] = lambda b: (500, {"error": f"route not found for {INVOICE} hash {HASH}"})
-        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST)
+        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertNotIn(INVOICE, err)
         self.assertNotIn(HASH, err)
         self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "reserved", "an unknown outcome stays counted")
 
     def test_bad_arguments(self):
-        for args in (["pay", "conv 1", "500000", DIGEST], ["pay", "conv_1", "0500", DIGEST], ["pay", "conv_1", "500000", "AB" * 32]):
+        for args in (["pay", "conv 1", "500000", DIGEST, CHECK], ["pay", "conv_1", "0500", DIGEST, CHECK], ["pay", "conv_1", "500000", "AB" * 32, CHECK], ["pay", "conv_1", "500000", DIGEST, "AB" * 32], ["pay", "conv_1", "500000", DIGEST]):
             self.assertEqual(self.run_ln(*args)[0], 2, args)
 
     def test_invoice_then_receive(self):
