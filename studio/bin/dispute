@@ -50,7 +50,7 @@ if [ "$show" = 1 ]; then
   done
   [ "$found" = 1 ] || die "could not read the deal's receipt (no store holds $deal; try --store)"
   [ -n "$line" ] || { echo "Nothing is ruled on $deal yet."; exit 0; }
-  read -r rrow rrec rvalue ragainst <<<"$line"
+  read -r rrow rrec _ ragainst <<<"$line"
   # The ruling goes against the side that did not keep the row (the seller, when the price was not as agreed): the other side is found for.
   # A ruling that the row was met goes against no one: the seller kept it.
   case $ragainst in seller) winner=buyer ;; buyer | none | null) winner=seller ;; *) die "the ruling is against $ragainst, which this command does not read" ;; esac
