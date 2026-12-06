@@ -8,7 +8,7 @@
 #   mbx reply <conversation> accept "<text>" '<constraints>' --attach <payer-leg>
 # Run it only after your user said yes to the payment and the pay check passed or its approval proceeded.
 set -euo pipefail
-ref() { printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1 | tr 0-9 a-fa-d)"; }
+ref() { printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1 | sed 'y/0123456789/abcdefabcd/')"; }
 if [ "${1:-}" = ref ]; then
   [ $# = 2 ] && [[ $2 =~ ^[A-Za-z0-9_-]{1,128}$ ]] || { echo "usage: pay-x402 ref <conversation>" >&2; exit 2; }
   ref "$2"; exit 0
