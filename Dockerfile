@@ -184,7 +184,7 @@ COPY demos/ $D/demos/
 COPY agent/bin/ $D/agent/bin/
 COPY agent/recipes/ $D/agent/recipes/
 COPY agent/fixtures/sticker.png $D/agent/fixtures/sticker.png
-COPY agent/fixtures/x402/ $D/agent/fixtures/x402/
+COPY agent/fixtures/admission/ $D/agent/fixtures/admission/
 COPY README.md $D/README.md
 COPY tests/goose-approve/ $D/tests/goose-approve/
 COPY tests/goose-cancel/ $D/tests/goose-cancel/

@@ -15,7 +15,7 @@
 #                                                        keep the buyer's payer leg, seal what you received; writes outgoing/payee-leg.json
 #   dealv1 deliver <conversation>                        after the sticker was sent: commit check, then seal the delivery
 #   BUYER
-#   dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--digest OFFER_DIGEST]
+#   dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--max MINOR] [--digest OFFER_DIGEST]
 #                                                        keep the offer, check it is the one asked for, admission, your intent, agree;
 #                                                        writes outgoing/buyer-agreement.json
 #   dealv1 keep <conversation> <file>                    keep a file the other side sent (seller agreement, payee leg)
@@ -92,9 +92,10 @@ agree-seller)
 agree-buyer)
   [ $# -ge 10 ] || die "usage: dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--digest D]"
   dir=$(conv_dir "$1") file=$2 minor=$3 c=$4; shift 4
-  verbatim="" shop="" rail="" want_digest=""
-  while [ $# -gt 0 ]; do case $1 in --verbatim) verbatim=${2:?}; shift 2 ;; --shop) shop=${2:?}; shift 2 ;; --rail) rail=${2:?}; shift 2 ;; --digest) want_digest=${2:?}; shift 2 ;; *) die "unknown argument $1" ;; esac; done
+  verbatim="" shop="" rail="" want_digest="" max=""
+  while [ $# -gt 0 ]; do case $1 in --verbatim) verbatim=${2:?}; shift 2 ;; --shop) shop=${2:?}; shift 2 ;; --rail) rail=${2:?}; shift 2 ;; --digest) want_digest=${2:?}; shift 2 ;; --max) max=${2:?}; shift 2 ;; *) die "unknown argument $1" ;; esac; done
   whole "$minor" price; cur "$c"; need_file "$file"
+  max=${max:-$minor}; whole "$max" max; [ "$max" -ge "$minor" ] || die "--max is at least the price"
   [[ $shop =~ ^[a-z0-9._-]+@agentboxnanda\.org$ ]] || die "--shop is the shop's address"
   [ "$rail" = x402 ] || [ "$rail" = lightning ] || die "--rail is x402 or lightning"
   [ ! -e "$dir/deal.json" ] || die "this conversation already has a deal"
@@ -113,7 +114,7 @@ agree-buyer)
   id=$(jq -r .deal_id <<<"$res")
   jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/deal.json"
   admit "$dir" "$id" "$minor" "$c"
-  jq -n --arg v "$verbatim" --argjson m "$minor" --arg i "$ITEM" '{verbatim:$v, asked:{item:$i, quantity:1}, max_total_minor:$m, allowed:["pay"]}' >"$dir/intent.json"
+  jq -n --arg v "$verbatim" --argjson m "$max" --arg i "$ITEM" '{verbatim:$v, asked:{item:$i, quantity:1}, max_total_minor:$m, allowed:["pay"]}' >"$dir/intent.json"
   jq -n --arg s "$shop" --arg r "$rail" '{type:"purchase", who:{name:"Workshop shop", relay_address:$s}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
   deal agree "$offer" --out "$dir/outgoing/buyer-agreement.json" >/dev/null || die "could not agree"

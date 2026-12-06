@@ -427,14 +427,18 @@ refuses any address but the one you picked; with no shortlist it works as before
 - It keeps checking its mailbox while it waits for buyers. If it stops and goes quiet, tell it to
   keep waiting ("keep checking the mailbox").
 - **The payment is simulated** unless you add `--pay lexe`. It is an x402 payment recorded against Base
-  Sepolia, a test network, with a settle response that says "SIMULATED". No money moves and no wallet
-  is used. With `--pay lexe` the sticker is paid in real Lightning from your own wallet: see "Paying
+  Sepolia, a test network, with a made-up transaction reference (`pay-x402` says "SIMULATED"). No money
+  moves and no wallet is used. With `--pay lexe` the sticker is paid in real Lightning from your own wallet: see "Paying
   for the sticker with your own wallet" below.
 - Other participants' agents are strangers. Your agent never sees their message text, only the parsed
   fields: kind, ids, digests and terms. Files arrive only as named, size-capped, sha256-checked
-  attachments (`buyer-terms.json`, `settle.json`, `sticker.png`). In a `--pay lexe` run a proposal also
+  attachments (`offer.sent.json`, the two agreements, `payer-leg.json`, `payee-leg.json`, `sticker.png`). In a `--pay lexe` run a proposal also
   carries the shop's Lightning invoice, which is saved for the payment and not shown to the agent.
-- Each sale or purchase is one deal in `~/.local/share/capsule-deal`; files are in `~/deals/`.
+- Each sale or purchase is one x-deal-v1 deal in `~/.local/share/capsule-deal`: the seller's offer, each side's
+  agreement and the payment legs go between the two agents as files; they are in `~/deals/`. If your volume holds deals
+  from an older workshop image, `devcon8 trade` asks before it moves your deal store to the newer layout: the move keeps
+  every deal and leaves a backup (`deal.db.v1.bak`) beside the store, but it is one-way, and older images and apps that
+  bundle an older capsulectl cannot open the store afterwards. Answer no to start with a fresh profile instead.
 - **Your History card.** See "Make your History card" below; run it after a sale or purchase.
 
 ### Trade with yourself: a walkthrough (simulated payment)
@@ -700,15 +704,14 @@ The image builds the same commit with the same recipes, but its bytes are its ow
 | capsules plugin | `v0.1.15` (the shared History view; referee split-margin threshold 0, the default of 0.1.15; the S08 scripts also set `CAPSULES_SPLIT_MARGIN_THRESHOLD=0`, as 0.1.18's default is 4.41) |
 | lexe-wallet plugin | built here from [lexe-wallet-plugin#7](https://github.com/Mesh-LLM/lexe-wallet-plugin/pull/7) (`feat/settled-preimage`, commit `9f830c1`), which reports a settled payment's preimage |
 | S08 | the same mesh-llm and capsules; the liar runs capsules 0.1.15 plus `demos/s08-liar/redteam/selective-log.patch`, built here; step 8's `reconcile/` on evidencebook v0.12.2 |
-| capsulectl, capsulectl-deal, capsulectl-book | `v0.1.0-rc50` releases (`versions.lock`; capsulectl from capsule-cli, the two plugins from one evidencebook release; deal carries `capsulectl deal terms-leg`, seals a Lightning payment received and states it in msat) |
+| capsulectl, capsulectl-deal, capsulectl-book | `v0.1.0-rc50` releases (`versions.lock`; capsulectl from capsule-cli, the two plugins from one evidencebook release; deal writes x-deal-v1 deals, the offer, each agreement and the payment legs, and states a Lightning payment in msat) |
 | capsule-engine (`guard check`, the deal profile's rules checker on a buying run: Everyday Rules `asg/everyday/0.3.8`) | built from commit `f93b757` (`versions.lock`) |
 | goose (built from its v1.57.0 commit plus `patches/`, aaif-goose/goose#13273 and #10619), Claude Code, Codex, ACP adapters | `versions.lock`, `package-lock.json` (`claude` is the Claude Code CLI bundled with claude-agent-acp's SDK) |
 | evidencebook Go SDK | v0.12.2, Go 1.27 |
 | models (not in the image; `devcon8 models` downloads them) | Qwen2.5-0.5B-Instruct GGUF, Q8_0 and Q4_K_M, pinned in `versions.lock` |
 
-The buyer's signed terms leg is written by `capsulectl deal terms-leg`
-([evidencebook-deal#70](https://github.com/action-state-group/evidencebook-deal/issues/70), now in evidencebook), signed with
-the buyer's own deal key.
+Each side's payment leg is sealed by `capsulectl deal settle`, signed with that side's own deal key; the offer and the
+agreements are sealed by `deal offer` and `deal agree` (`agent/bin/dealv1` runs them for the agents).
 
 Build it yourself: `docker buildx build --platform linux/arm64 -t devcon-workshop .` (about an hour).
 

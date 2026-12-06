@@ -130,7 +130,7 @@ unit_tests() {
   sc=$(shellcheck_bin)
   "$al" -shellcheck="$sc" .github/workflows/*.yml
   step "shellcheck $SHELLCHECK_VERSION"
-  "$sc" -x -e SC1091 bin/devcon8 bin/devcon8-entry lib/*.sh agent/bin/pay-x402 tests/smoke.sh tests/goose-approve.sh tests/goose-cancel.sh tests/sim-payment.sh tests/s08-ci.sh tests/test_wallet.sh tests/mbx-net.sh tests/test_nanda.sh tests/test_nanda_offer.sh tests/test_offer_gate.sh tests/test_trade_protocol.sh tests/test_devcon8_text.sh tests/sim-buyer.sh tests/sim-lightning.sh tests/recipe-prompt.sh build/fetch.sh build/usb.sh scripts/check.sh .github/scripts/report-failure.sh
+  "$sc" -x -e SC1091 bin/devcon8 bin/devcon8-entry lib/*.sh agent/bin/pay-x402 agent/bin/dealv1 tests/smoke.sh tests/goose-approve.sh tests/goose-cancel.sh tests/sim-payment.sh tests/s08-ci.sh tests/test_wallet.sh tests/mbx-net.sh tests/test_nanda.sh tests/test_nanda_offer.sh tests/test_offer_gate.sh tests/test_trade_protocol.sh tests/test_devcon8_text.sh tests/sim-buyer.sh tests/sim-lightning.sh tests/recipe-prompt.sh build/fetch.sh build/usb.sh scripts/check.sh .github/scripts/report-failure.sh
   step "mbx unit tests"
   python3 -I tests/test_mbx.py
   step "offers unit tests (fake NANDA Index, catalog and mailbox; no send before the user picks)"
@@ -349,7 +349,7 @@ run_test goose-cancel "Ctrl-C cancels the agent turn and the next line reaches i
 run_test mbx-net "the trader reaches the NANDA Index (no Cloudflare 403)"
 run_test sim-payment "simulated payment seals on a test network"
 run_test sim-buyer "the buyer's pay is checked with the shop as payee"
-run_test sim-lightning "Lightning payment against a fake wallet (paused pay, payment_received, no preimage kept)"
+run_test sim-lightning "Lightning payment against a fake wallet (paused pay, payer and payee legs, no preimage kept)"
 run_test test_wallet "the lexe wallet command and sidecar lifecycle against a fake sidecar (asks first, 0600 seed, signs up once, backup reminder)"
 run_test recipe-prompt "the recipe's protocol reaches the model, in the right payment mode (both modes rendered; sent through claude-acp)"
 
