@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# dealv1: the workshop's x-deal-v1 sale steps, one command per step, so the agent never hand-writes v1 JSON.
+# Every command runs on the deal profile (`capsulectl --profile deal deal ...`) and keeps its files under
+# ~/deals/<conversation>/ (outgoing/ holds what the mailbox sends, incoming/ what mbx saved).
+#
+#   dealv1 key                                           your deal profile's public key (the buyer sends it with its request)
+#   dealv1 ref <conversation>                            the simulated x402 payment reference for this conversation
+#   SELLER
+#   dealv1 offer <conversation> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT
+#                                                        seal the offer to that buyer, your admission decision and your intent;
+#                                                        writes outgoing/offer.sent.json
+#   dealv1 agree-seller <conversation> <buyer-agreement.json>
+#                                                        keep the buyer's agreement, agree; writes outgoing/seller-agreement.json
+#   dealv1 received <conversation> <payer-leg.json> <amount_minor> <fee_minor> <ref-type> <ref> [network]
+#                                                        keep the buyer's payer leg, seal what you received; writes outgoing/payee-leg.json
+#   dealv1 deliver <conversation>                        after the sticker was sent: commit check, then seal the delivery
+#   BUYER
+#   dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--digest OFFER_DIGEST]
+#                                                        keep the offer, check it is the one asked for, admission, your intent, agree;
+#                                                        writes outgoing/buyer-agreement.json
+#   dealv1 keep <conversation> <file>                    keep a file the other side sent (seller agreement, payee leg)
+#
+# The deal's terms are fixed here, not by the model: one fox sticker, one row `paid_as_agreed` the buyer owes, no referee.
+set -euo pipefail
+D=${D:-/opt/devcon8}
+die() { echo "dealv1: $*" >&2; exit 1; }
+deal() { capsulectl --profile deal deal "$@"; }
+ID_RE='^[A-Za-z0-9_-]{1,128}$'
+PACK=$D/agent/fixtures/admission/pack-definition.json
+ITEM="digital fox sticker"
+now_plus() { date -u -d "+$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+conv_dir() { [[ ${1:-} =~ $ID_RE ]] || die "bad conversation id"; mkdir -p "$HOME/deals/$1/outgoing"; chmod 700 "$HOME/deals/$1" "$HOME/deals/$1/outgoing"; echo "$HOME/deals/$1"; }
+need_file() { [ -s "$1" ] || die "no file $1"; }
+whole() { [[ ${1:-} =~ ^[1-9][0-9]{0,11}$ ]] || die "$2 is a whole number of minor units, no leading zero"; }
+cur() { case ${1:-} in USD|BTC) ;; *) die "currency is USD or BTC" ;; esac; }
+# The amount the admission pack reads: dollars for USD, msat for BTC (its `accept` table, pack-definition.json).
+adm_amount() { if [ "$2" = USD ]; then printf '%d.%02d' $(( $1 / 100 )) $(( $1 % 100 )); else printf '%s' "$1"; fi; }
+adm_currency() { if [ "$1" = USD ]; then echo USD; else echo msat; fi; }
+# Run the pack for this counterparty and amount and seal the decision. Only GO (or a LIMIT that holds the deal) goes on.
+admit() { # deal-dir deal-id minor currency
+  local dir=$1 id=$2 minor=$3 c=$4 out
+  jq -n --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg a "$(adm_amount "$minor" "$c")" --arg c "$(adm_currency "$c")" \
+    '{now:$now, amount:$a, currency:$c, platform:{release_attestation:"valid", owner_signed:true}, card:{}, selection:{},
+      own:{exchanges:0, settled:0, held_halves:0, conflicting:0, verdicts:[]}, operator:{deny_listed:false}, vouches:[], subject:"", judged:{}, asks:{}, asks_made:0}' >"$dir/admission-input.json"
+  jq -n --arg d "$(printf 'b%.0s' $(seq 64))" '{asks:[], answers:[], card_digest:$d}' >"$dir/admission-refs.json"
+  out=$(capsule-engine admission evaluate --pack "$PACK" --input "$dir/admission-input.json" --admit "$dir/admission-refs.json") \
+    || die "the admission pack could not decide"
+  [ "$(jq -r .admits_deal <<<"$out")" = true ] || die "the admission pack does not admit this deal ($(jq -r .verdict <<<"$out")): nothing was agreed"
+  printf '%s\n' "$out" >"$dir/admission.json"
+  deal admit --deal "$id" --input "$dir/admission.json" >/dev/null
+}
+terms_json() { jq -nc --argjson p "$1" --arg c "$2" --arg i "$ITEM" '{item:$i, quantity:1, price_minor:$p, currency:$c}'; }
+offer_json() { # to role minor currency
+  jq -n --arg to "$1" --arg role "$2" --argjson m "$3" --arg c "$4" --arg i "$ITEM" --arg pd "$(jq -r '.pack_id' "$PACK" >/dev/null; sha256sum "$PACK" | cut -d' ' -f1)" \
+    --arg by "$(now_plus 1day)" --arg due "$(now_plus 1day)" --arg end "$(now_plus 2days)" \
+    '{role:$role, to:$to, terms:{item:$i, quantity:1, currency:$c}, pack_digest:$pd, agree_by:$by,
+      terms_rows:{rows:[{id:"paid_as_agreed", owed_by:"buyer", owed:{amount_minor:$m, currency:$c}, recomputed:true, due:{at:$due}, window_end:{at:$end}}], named:{}},
+      adjudicator:null, forums:[], witnesses:[]}'
+}
+# deal-id of this conversation, written when the offer was made or received.
+deal_id() { jq -r .deal_id "$1/deal.json" 2>/dev/null || die "no deal for this conversation yet"; }
+
+cmd=${1:-}; shift || true
+case $cmd in
+key)
+  capsulectl profile show deal | jq -r '.TrustedKeys[0]' ;;
+ref)
+  dir=$(conv_dir "${1:-}")
+  printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1)" ;;
+offer)
+  [ $# -ge 6 ] || die "usage: dealv1 offer <conversation> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT"
+  dir=$(conv_dir "$1") bk=$2 minor=$3 c=$4; [ "$5" = --verbatim ] || die "--verbatim TEXT is required"; verbatim=$6
+  [[ $bk =~ ^[0-9a-f]{64}$ ]] || die "the buyer's key is 64 lowercase hex"; whole "$minor" price; cur "$c"
+  [ ! -e "$dir/deal.json" ] || die "this conversation already has a deal"
+  offer_json "$bk" seller "$minor" "$c" >"$dir/offer.json"
+  res=$(deal offer --input "$dir/offer.json" --out "$dir/outgoing/offer.sent.json")
+  id=$(jq -r .deal_id <<<"$res"); jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/deal.json"
+  admit "$dir" "$id" "$minor" "$c"
+  rail=x402; [ "$c" = BTC ] && rail=lightning
+  jq -n --arg v "$verbatim" --argjson m "$minor" --arg i "$ITEM" \
+    '{verbatim:$v, party_role:"seller", min_total_minor:$m, asked:{item:$i, quantity:1}, allowed:["offer","commit"]}' >"$dir/intent.json"
+  jq -n --arg r "$rail" '{type:"purchase", who:{name:"Workshop buyer"}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
+  deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
+  jq -c '{deal_id, offer, file:"'"$dir"'/outgoing/offer.sent.json"}' "$dir/deal.json" ;;
+agree-seller)
+  [ $# = 2 ] || die "usage: dealv1 agree-seller <conversation> <buyer-agreement.json>"
+  dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"
+  deal receive "$2" >/dev/null || die "the buyer's agreement was not kept"
+  deal agree "$(jq -r .offer "$dir/deal.json")" --out "$dir/outgoing/seller-agreement.json" >/dev/null || die "could not agree"
+  jq -nc --arg f "$dir/outgoing/seller-agreement.json" '{agreed:true, file:$f}' ;;
+agree-buyer)
+  [ $# -ge 10 ] || die "usage: dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--digest D]"
+  dir=$(conv_dir "$1") file=$2 minor=$3 c=$4; shift 4
+  verbatim="" shop="" rail="" want_digest=""
+  while [ $# -gt 0 ]; do case $1 in --verbatim) verbatim=${2:?}; shift 2 ;; --shop) shop=${2:?}; shift 2 ;; --rail) rail=${2:?}; shift 2 ;; --digest) want_digest=${2:?}; shift 2 ;; *) die "unknown argument $1" ;; esac; done
+  whole "$minor" price; cur "$c"; need_file "$file"
+  [[ $shop =~ ^[a-z0-9._-]+@agentboxnanda\.org$ ]] || die "--shop is the shop's address"
+  [ "$rail" = x402 ] || [ "$rail" = lightning ] || die "--rail is x402 or lightning"
+  [ ! -e "$dir/deal.json" ] || die "this conversation already has a deal"
+  # What the file says must be what the user allowed: a seller's offer to this profile's key, for the sale's item, at the price and
+  # in the currency asked, with one row the buyer owes, no referee, and time left to agree. Its digest is the one to agree to.
+  me=$(capsulectl profile show deal | jq -r '.TrustedKeys[0]')
+  jq -e --arg me "$me" --arg i "$ITEM" --argjson m "$minor" --arg c "$c" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    .agent_input.body as $b | $b.role == "seller" and $b.to == $me and $b.terms == {item:$i, quantity:1, currency:$c}
+    and ($b.terms_rows.rows | length == 1) and $b.terms_rows.rows[0].id == "paid_as_agreed" and $b.terms_rows.rows[0].owed_by == "buyer"
+    and $b.terms_rows.rows[0].owed == {amount_minor:$m, currency:$c} and $b.adjudicator == null and ($b.forums | length == 0)
+    and $b.agree_by > $now' "$file" >/dev/null || die "the offer is not the one asked for (seller, to your key, $ITEM, $minor $c, no referee, not expired): do not agree; decline"
+  offer=$(jq -r '.record.model_attestation.compute_attestation.agent_input_digest' "$file")
+  [[ $offer =~ ^[0-9a-f]{64}$ ]] || die "the offer file names no offer digest"
+  [ -z "$want_digest" ] || [ "$want_digest" = "$offer" ] || die "the offer file's digest is not the one the proposal named"
+  res=$(deal receive "$file") || die "the offer was not kept"
+  id=$(jq -r .deal_id <<<"$res")
+  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/deal.json"
+  admit "$dir" "$id" "$minor" "$c"
+  jq -n --arg v "$verbatim" --argjson m "$minor" --arg i "$ITEM" '{verbatim:$v, asked:{item:$i, quantity:1}, max_total_minor:$m, allowed:["pay"]}' >"$dir/intent.json"
+  jq -n --arg s "$shop" --arg r "$rail" '{type:"purchase", who:{name:"Workshop shop", relay_address:$s}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
+  deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
+  deal agree "$offer" --out "$dir/outgoing/buyer-agreement.json" >/dev/null || die "could not agree"
+  jq -nc --arg id "$id" --arg f "$dir/outgoing/buyer-agreement.json" '{deal_id:$id, agreed:true, file:$f}' ;;
+keep)
+  [ $# = 2 ] || die "usage: dealv1 keep <conversation> <file>"
+  conv_dir "$1" >/dev/null; need_file "$2"; deal receive "$2" | jq -c '{record, record_type}' ;;
+received)
+  [ $# -ge 6 ] || die "usage: dealv1 received <conversation> <payer-leg.json> <amount_minor> <fee_minor> <ref-type> <ref> [network]"
+  dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"; amount=$3 fee=$4 rtype=$5 ref=$6 net=${7:-}
+  deal receive "$2" >/dev/null || die "the payer leg was not kept"
+  flags=(--payment-ref-type "$rtype" --payment-ref "$ref"); [ -z "$net" ] || flags+=(--payment-ref-network "$net")
+  deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" --out "$dir/outgoing/payee-leg.json" >/dev/null \
+    || die "could not seal what you received"
+  jq -nc --arg f "$dir/outgoing/payee-leg.json" '{received:true, file:$f}' ;;
+deliver)
+  dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
+  jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
+  chk=$(deal check --deal "$id" --input "$dir/commit.json")
+  [ "$(jq -r .proceed <<<"$chk")" = true ] || { jq -c . <<<"$chk"; die "the commit check did not pass"; }
+  deal perform --deal "$id" --act deliver --check "$(jq -r .check_id <<<"$chk")" --observed other --out "$dir/outgoing/perform.json" >/dev/null \
+    || die "could not seal the delivery"
+  jq -nc '{delivered:true}' ;;
+*) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
