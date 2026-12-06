@@ -17,7 +17,7 @@ ok "terms on PATH, both skills and both recipes readable"
 # The system Python stays untouched (no pip into an externally managed Python).
 python3 -c 'import yaml' 2>/dev/null && fail "PyYAML leaked into the system Python"
 ok "system Python untouched"
-if [ ! -x "$D/agent/bin/devcon8-studio" ] || [ ! -s "$D/studio/replay/testdata/studio/sticker-trades.json" ] || [ ! -s "$D/studio/replay/scripts/studio-replay.sh" ]; then fail "the replay or its launcher is missing"; fi
+if [ ! -x "$D/agent/bin/devcon8-studio" ] || [ ! -s "$D/studio/replay/testdata/studio/sticker-trades.json" ] || [ ! -s "$D/studio/replay/scripts/studio-replay-v1.sh" ]; then fail "the replay or its launcher is missing"; fi
 ok "devcon8-studio replay and its fixture are in place"
 [ "$(type -P card)" = "$D/agent/bin/card" ] || fail "card is not on PATH"
 card 2>/dev/null && fail "card with no verb should list its verbs and exit non-zero"

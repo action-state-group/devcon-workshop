@@ -22,12 +22,14 @@ What it adds:
   are about five minutes apart, so run `card make` once early (it declares the holder), and use `--fresh` at step 5 so
   the live deal is counted (it waits up to seven minutes for a new checkpoint and says so).
 - `dispute DEAL --words TEXT` and `dispute show DEAL`, and `referee rule DEAL --buyer HOME --seller HOME` (demo
-  step 6). The buyer's agent seals a dispute note on a deal; the fixed referee makes one reconcile Result for
-  that deal (the buyer asks the seller for its copy, the seller answers, the buyer reconciles), checks it with
-  `deal terms-result --check` over both parties' copies, and seals one ruling in each store, the buyer's first.
-  Its rule is fixed (a demo rule, not a dispute policy): if the two parties' final closes name different amounts the price was not as offered, and
-  the ruling is for the buyer; if they match, for the seller. It rules on the price row only. For the price-changed sale, both stores then
-  read `Ruling <12 hex> on "price as offered": found for the buyer` on the receipt, and each History card counts
+  step 6). The buyer's agent seals a dispute on a deal's payment row (`paid_as_agreed`) and writes the dispute file
+  to send; its words stay in a file on that device. The fixed referee, the adjudicator the replay's offers name (its
+  own store, `~/studio/replay/referee`), has the seller take the dispute, reads each party's adjudicator copy of its
+  book, and seals one ruling that both parties keep (`deal receive`).
+  Its rule is fixed (a demo rule, not a dispute policy): if the buyer's own check of its payment against that row
+  failed (the price paid was not the price offered), the row was not met and the ruling goes against the seller, for
+  the buyer; if the check passed, it was met, for the seller. It rules on the payment row only. For the price-changed
+  sale, both stores then read `Ruling <12 hex> ... found for the buyer` on the report, and each History card counts
   it under "Everything on the card", Disputes (buyer: 1 raised, ended for the buyer; seller: 1 received, ended
   against the seller).
   The replay's price-changed sale is the one to dispute: `dispute sale` prints its id (the ids differ on every replay).
@@ -35,7 +37,7 @@ What it adds:
   `XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer` (and `seller` for the seller's), because `card make`
   alone reads the live profile. `dispute` and `dispute show` look in the live profile first and then in those two.
   Besides those Disputes counts, the Result is the only change step 6 makes to the cards: on the buyer's card it counts
-  as stamped by both sides (1 of 10). The headline does not change: both cards still read "0 of 10 ... 10 we couldn't tell". Needs `capsulectl-deal` with dispute notes (rc36 or later).
+  as stamped by both sides (1 of 10). The headline does not change: both cards still read "0 of 10 ... 10 we couldn't tell". Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
 - `mbx` from this checkout, so a seller's proposal may carry `history-staple.json` and `history-card.bundle`.
 
 ## Build
@@ -210,7 +212,7 @@ Everything runs in the seller container, because the replay stores are there. Do
 
    `dispute sale` prints the id of the price-changed sale (the ids differ on every replay). Ask each goose
    `What became of the dispute?` Before the referee runs, both answer "Nothing is ruled on <deal> yet"; afterwards both
-   answer `The referee ruled on the dispute over "price as offered": found for the buyer. Ruling ….` A second
+   answer `The referee ruled on the dispute over "paid as agreed": found for the buyer. Ruling ….` A second
    `referee rule` on the same deal is refused: `a deal is ruled on once`.
 
 3. Make the cards from the replay stores (plain `card make` reads the live profile):

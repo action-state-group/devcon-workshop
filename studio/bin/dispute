@@ -4,13 +4,13 @@
 # dispute sale prints the id of the replay's price-changed sale, the one to dispute (replay README, "Trade 7"); the
 # ids differ on every replay.
 # dispute DEAL [--store HOME] [--row ROW] --words TEXT: the buyer's dispute of one row of the seller's terms
-# (Terms Pack Studio, demo step 6). Seals a dispute note on DEAL in this profile's deal store, which is the
-# buyer's, and writes ~/studio/disputes/DEAL.json (the deal, the row, and the dispute_digest the referee's
-# ruling cites). Nothing is decided: a ruling follows from `referee rule`.
+# (Terms Pack Studio, demo step 6). Seals a dispute record on DEAL in this profile's deal store, which is the
+# buyer's, and writes the file to send (~/studio/disputes/DEAL.dispute.json) and ~/studio/disputes/DEAL.json (the deal,
+# the row and the buyer's words, which stay on this device). Nothing is decided: a ruling follows from `referee rule`.
 #   --store HOME  the XDG config home of the deal profile to use, when it is not found without (this shell's own,
 #                 then the replayed sales under ~/studio/replay)
-#   --row ROW     the pack row disputed (default price_as_offered, the sticker demo's price row)
-#   --words TEXT  what the buyer says was wrong, in their own words (kept in the deal store, never shared)
+#   --row ROW     the row disputed (default paid_as_agreed, the sticker demo's price row)
+#   --words TEXT  what the buyer says was wrong, in their own words (kept in a file on this device, never shared)
 # The profile is `deal`, as in `devcon8 trade`.
 set -euo pipefail
 die() { echo "dispute: $*" >&2; exit 1; }
@@ -20,19 +20,19 @@ D=/opt/devcon8
 if [ "${1:-}" = sale ]; then
   S=$HOME/studio/replay/seller
   [ -d "$S" ] || die "no replayed sales: leave this session, run devcon8-studio replay, then start again"
-  w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+  # The sale to dispute is the replay's trade 7, the one whose paid_as_agreed row the two sides read differently.
   for d in $(XDG_CONFIG_HOME=$S capsulectl --profile deal deal list --json | jq -r '.[] | select(.kind == "deal") | .deal_id'); do
-    XDG_CONFIG_HOME=$S capsulectl --profile deal deal export --deal "$d" --output "$w/x-$d.json" >/dev/null
-    if jq -e 'any(.[]; .["x-deal-v0"].record_type? == "detail_change")' "$w/x-$d.json" >/dev/null; then echo "$d"; exit 0; fi
+    if XDG_CONFIG_HOME=$S capsulectl --profile deal deal report --deal "$d" \
+      | jq -e 'any(.report.rows[]; .id == "paid_as_agreed" and (.status == "in_disagreement" or .status == "in_dispute" or .status == "ruled"))' >/dev/null; then echo "$d"; exit 0; fi
   done
-  die "no sale with a price change in the replayed sales"
+  die "no sale whose payment the two sides read differently in the replayed sales"
 fi
 show=0; [ "${1:-}" != show ] || { show=1; shift; }
 deal=${1:-}
 if [ -z "$deal" ] || [ "${deal#-}" != "$deal" ]; then die "usage: dispute DEAL [--store HOME] [--row ROW] --words TEXT"; fi
 shift
 [[ $deal =~ ^deal-[0-9a-f]{16}$ ]] || die "DEAL is a deal id (deal-…)"
-row=price_as_offered words="" store=""
+row=paid_as_agreed words="" store=""
 if [ "$show" = 1 ]; then
   while [ $# -gt 0 ]; do
     case $1 in --store) store=${2:?--store needs a value}; shift 2 ;; *) die "unknown argument $1" ;; esac
@@ -41,15 +41,20 @@ if [ "$show" = 1 ]; then
   line="" found=0
   homes=("" "$HOME/studio/replay/seller" "$HOME/studio/replay/buyer"); [ -z "$store" ] || homes=("$store")
   for h in "${homes[@]}"; do
-    rep=$(XDG_CONFIG_HOME=${h:-${XDG_CONFIG_HOME:-}} capsulectl --profile deal deal report --deal "$deal" 2>/dev/null) || continue
+    export XDG_CONFIG_HOME=${h:-${XDG_CONFIG_HOME:-}}  # the report rests on a checkpoint: cut one if records came after the last
+    rep=$(capsulectl --profile deal deal report --deal "$deal" 2>/dev/null) \
+      || { capsulectl --profile deal deal tick --now >/dev/null 2>&1 || true; rep=$(capsulectl --profile deal deal report --deal "$deal" 2>/dev/null); } || continue
     found=1
-    line=$(jq -r '[.did[]? | select(.kind == "ruling") | .text][0] // empty' <<<"$rep")
+    line=$(jq -r '[.report.rows[]? | select(.ruling != null) | "\(.id) \(.ruling.record[:12]) \(.ruling.value) \(.ruling.against)"][0] // empty' <<<"$rep")
     [ -z "$line" ] || break
   done
   [ "$found" = 1 ] || die "could not read the deal's receipt (no store holds $deal; try --store)"
   [ -n "$line" ] || { echo "Nothing is ruled on $deal yet."; exit 0; }
-  [[ $line =~ ^Ruling\ ([0-9a-f]{12})\ on\ \"([^\"]+)\":\ found\ for\ the\ (buyer|seller)$ ]] || die "the ruling line is not in the form this command reads"
-  echo "The referee ruled on the dispute over \"${BASH_REMATCH[2]}\": found for the ${BASH_REMATCH[3]}. Ruling ${BASH_REMATCH[1]}."
+  read -r rrow rrec rvalue ragainst <<<"$line"
+  # The ruling goes against the side that did not keep the row (the seller, when the price was not as agreed): the other side is found for.
+  # A ruling that the row was met goes against no one: the seller kept it.
+  case $ragainst in seller) winner=buyer ;; buyer | none | null) winner=seller ;; *) die "the ruling is against $ragainst, which this command does not read" ;; esac
+  echo "The referee ruled on the dispute over \"${rrow//_/ }\": found for the $winner. Ruling $rrec."
   exit 0
 fi
 while [ $# -gt 0 ]; do
@@ -66,10 +71,11 @@ if [ -n "$store" ]; then export XDG_CONFIG_HOME=$store
 elif ! capsulectl --profile deal deal report --deal "$deal" >/dev/null 2>&1 && [ -d "$HOME/studio/replay/buyer" ]; then
   export XDG_CONFIG_HOME=$HOME/studio/replay/buyer  # a replayed sale: the buyer's half
 fi
-out=$(capsulectl --profile deal deal note --deal "$deal" --kind dispute --row "$row" --words "$words") \
-  || die "the dispute was not sealed"
-digest=$(jq -r '.dispute_digest // empty' <<<"$out")
-[[ $digest =~ ^[0-9a-f]{64}$ ]] || die "the deal plugin did not print a dispute digest (it needs the build that has dispute notes)"
 mkdir -p "$HOME/studio/disputes"
-jq -nc --arg deal "$deal" --arg row "$row" --arg d "$digest" '{deal:$deal, row:$row, dispute_digest:$d}' >"$HOME/studio/disputes/$deal.json"
-jq -c --arg f "$HOME/studio/disputes/$deal.json" '{dispute_digest, say, file:$f}' <<<"$out"
+file=$HOME/studio/disputes/$deal.dispute.json
+[ ! -e "$file" ] || die "$file exists: this deal is already disputed"
+out=$(capsulectl --profile deal deal dispute --deal "$deal" --row "$row" --out "$file") \
+  || die "the dispute was not sealed"
+# The buyer's words stay in this file on this device: an x-deal-v1 dispute seals the row and the forum, not the words.
+jq -nc --arg deal "$deal" --arg row "$row" --arg w "$words" --arg f "$file" '{deal:$deal, row:$row, words:$w, dispute_file:$f}' >"$HOME/studio/disputes/$deal.json"
+jq -c --arg f "$HOME/studio/disputes/$deal.json" --arg dfile "$file" '. + {file:$f, dispute_file:$dfile}' <<<"$out"

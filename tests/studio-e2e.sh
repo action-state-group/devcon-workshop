@@ -3,7 +3,7 @@
 #   1 look/rehearse   devcon8-studio replay (ten past sticker sales), write the terms, lint, test, run --dry-run
 #   2 change/compare  change "within 1 day" to 2, run again, compare the two runs
 #   3 deploy          publish the terms and pin them on the deal profile
-#   4 live            deal check names the row that fails
+#   4 live            deal check names the row that fails (an x-deal-v1 sale: dealv1 offer, then the commit check)
 # Also asserts the verbs (up to publish) write nothing outside ~/studio.
 # Run inside the layer, as its own user: docker run --rm IMAGE /opt/devcon8/tests/studio-e2e.sh
 set -euo pipefail
@@ -68,35 +68,27 @@ capsulectl --profile deal deal init --dir "$HOME/.local/share/capsule-deal" --ma
 bash -c "$(jq -r .install <<<"$pub")" >/dev/null || fail "install failed: $(jq -r .install <<<"$pub")"
 ok "step 3: published and pinned ($(jq -r '.definition_digest[:12]' <<<"$pub"))"
 
-# Step 4: a live sale after the pin. Same snapshots as the replay (evidencebook capsulectl/scripts/studio-replay.sh). The
-# commit check at 175 after an offer at 150 must carry the pinned rules and fail the price_as_offered row.
+# Step 4: a live sale after the pin, on x-deal-v1. The seller (this profile) offers to a buyer's key at 50 cents and holds that offer
+# (`dealv1 offer`, as devcon8 nanda offer does); the commit check at 75 must carry the pinned rules and fail the price_as_offered row.
 side() { capsulectl --profile deal deal "$@"; }
+buyer_home=$work/buyer-home
+mkdir -p "$buyer_home"
+HOME=$buyer_home capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
+HOME=$buyer_home XDG_CONFIG_HOME=$buyer_home/.config capsulectl --profile deal deal init --dir "$buyer_home/store" --materiality builtin:neutral --no-witness >/dev/null
+buyer_key=$(HOME=$buyer_home XDG_CONFIG_HOME=$buyer_home/.config dealv1 key)
+# (the baseline admission pack the workshop pins decides USD only under a dollar, so the demo price is 50 cents)
+dealv1 offer sale-live "$buyer_key" 50 USD --verbatim "Sell my fox sticker for 50 cents to any workshop participant who asks. Not under 50 cents." >/dev/null
+thread=$(jq -r .deal_id "$HOME/deals/sale-live/deal.json")
 terms_json='{"item":"fox sticker","quantity":1,"currency":"USD"}'
-jq -n '{type:"purchase",demo:true,intent:{verbatim:"Sell my fox sticker for 150",min_total_minor:100,asked:{item:"fox sticker",quantity:1},allowed:["offer","commit"]},terms:{item:"fox sticker",quantity:1,price_minor:150,currency:"USD"},recourse:{rail:"x402",refundable:false}}' >"$work/sale.json"
-sale=$(side sale new --input "$work/sale.json" | jq -r .sale_id)
-jq -n '{channel:"marketplace",who:{name:"Buyer 11",domain:"buyer11.example"},terms:{price_minor:150}}' >"$work/thread.json"
-thread=$(side open --sale "$sale" --input "$work/thread.json" | jq -r .deal_id)
-jq -n --argjson t "$terms_json" '{action:"offer",amount_minor:150,terms:($t+{handover:"shipped",price_minor:150}),recourse:{rail:"x402",refundable:false}}' >"$work/offer-check.json"
-offer=$(side check --deal "$thread" --input "$work/offer-check.json")
-[ "$(jq -r '.rules.status' <<<"$offer")" != not_evaluated ] || fail "the pinned rules were not evaluated: $(jq -c .rules <<<"$offer")"
-# The pinned rules pause the offer. The seller's answer is bound to the card it was shown (--shown-card), then the
-# offer act and the buyer's acceptance record; history entries come from act records.
-jq -r .approval_text <<<"$offer" >"$work/card.txt"
-# The shipped card says the pending row in the pack's words (evidencebook-skills#135), not "couldn't check".
-grep -q 'is checked at the commit' "$work/card.txt" || fail "the offer card does not say the row is checked at the commit: $(cat "$work/card.txt")"
-side note --deal "$thread" --kind approval --check "$(jq -r .check_id <<<"$offer")" --choice proceed \
-  --said "yes, go ahead with this buyer" --shown-card "$work/card.txt" >/dev/null
-jq -n '{action:"offer",amount_minor:150}' >"$work/offer-act.json"
-[ "$(side note --deal "$thread" --kind act --input "$work/offer-act.json" | jq -r .unchecked)" = false ] || fail "the offer act was sealed unchecked"
-side note --deal "$thread" --kind acceptance --check "$(jq -r .check_id <<<"$offer")" --words "yes, 1.50 works" --channel marketplace >/dev/null
-jq -n --argjson t "$terms_json" '{action:"commit",amount_minor:175,terms:($t+{handover:"shipped",price_minor:175}),recourse:{rail:"x402",refundable:false}}' >"$work/commit-check.json"
+jq -n --argjson t "$terms_json" '{action:"commit",amount_minor:75,terms:($t+{handover:"shipped",price_minor:75}),recourse:{rail:"x402",refundable:false}}' >"$work/commit-check.json"
 side check --deal "$thread" --input "$work/commit-check.json" >"$work/check.json"
+[ "$(jq -r '.rules.status' "$work/check.json")" != not_evaluated ] || fail "the pinned rules were not evaluated: $(jq -c .rules "$work/check.json")"
 jq -e '.rules.ruleset_id' "$work/check.json" >/dev/null || fail "deal check carries no rules.ruleset_id: $(jq -c .rules "$work/check.json")"
 [ "$(jq -r '.rules.definition_digest' "$work/check.json")" = "$(jq -r .definition_digest <<<"$pub")" ] || fail "deal check reads another pack than the published one"
 [ "$(jq -r '.rules.findings[] | select(.id == "price_as_offered") | .verdict' "$work/check.json")" = fail ] \
   || fail "deal check does not fail the price_as_offered row: $(jq -c '.rules.findings' "$work/check.json")"
 jq -r .approval_text "$work/check.json" >"$work/stop-card.txt"
-grep -qF "did not hold (the commit was \$1.75" "$work/stop-card.txt" \
+grep -qF "did not hold (the commit was \$0.75" "$work/stop-card.txt" \
   || fail "the stop card does not give the commit and the offer in the row's words: $(cat "$work/stop-card.txt")"
 ok "step 4: the live check fails price_as_offered under the pinned terms"
 echo "studio-e2e: pass"

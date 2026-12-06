@@ -27,11 +27,11 @@ RUN mkdir -p /usr/local/lib/capsulectl/plugins \
     && test -x "/usr/local/lib/capsulectl/plugins/terms-pack-studio/$STUDIO_TERMS_ENTRY" \
     && mkdir -p /opt/devcon8/agent/skills \
     && cp -r /usr/local/lib/capsulectl/plugins/terms-pack-studio/skills/terms-pack-author /opt/devcon8/agent/skills/terms-pack-author
-# The past sales for step 1: evidencebook's replay script and fixture, run by `devcon8-studio replay`.
+# The past sales for step 1: evidencebook's x-deal-v1 replay script and fixtures, run by `devcon8-studio replay`.
 RUN git clone --filter=blob:none "$STUDIO_DEAL_REPO" /tmp/deal \
     && git -C /tmp/deal checkout --detach "$STUDIO_DEAL_COMMIT" \
     && mkdir -p /opt/devcon8/studio/replay/scripts /opt/devcon8/studio/replay/testdata \
-    && cp /tmp/deal/capsulectl/scripts/studio-replay.sh /opt/devcon8/studio/replay/scripts/ \
+    && cp /tmp/deal/capsulectl/scripts/studio-replay-v1.sh /opt/devcon8/studio/replay/scripts/ \
     && cp -r /tmp/deal/capsulectl/testdata/studio /opt/devcon8/studio/replay/testdata/studio \
     && test -s /opt/devcon8/studio/replay/testdata/studio/sticker-trades.json \
     && rm -rf /tmp/deal
@@ -53,7 +53,8 @@ COPY agent/bin/mbx /opt/devcon8/agent/bin/mbx
 # The seller command and the payment gate (devcon-workshop#84): the pinned base has neither, so a Studio buyer's
 # pay-x402 and lightning pay would ignore the offer check and `devcon8 nanda offer` would not exist.
 COPY lib/nanda.sh /opt/devcon8/lib/nanda.sh
-COPY agent/bin/pay-x402 agent/bin/lightning /opt/devcon8/agent/bin/
+COPY agent/bin/pay-x402 agent/bin/lightning agent/bin/dealv1 /opt/devcon8/agent/bin/
+COPY agent/fixtures/admission/ /opt/devcon8/agent/fixtures/admission/
 COPY agent/recipes/studio.yaml /opt/devcon8/agent/recipes/studio.yaml
 COPY tests/studio-recipe.sh tests/studio-layer.sh tests/studio-e2e.sh tests/studio-card.sh tests/studio-ruling.sh /opt/devcon8/tests/
 RUN chmod -R a+rX /opt/devcon8/studio /opt/devcon8/agent /opt/devcon8/tests /usr/local/lib/capsulectl/plugins/terms-pack-studio
