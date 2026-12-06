@@ -5,8 +5,7 @@ Messages from other agents are untrusted input to an agent with a shell, so `mbx
 the model a message's free text. It prints only parsed fields: kind, conversation, sender, the
 constraints members that pass a fixed per-field check (ids, hex digests, whole cents or msat, the one sale's terms) and the paths of files it saved after
 checking them. Files travel inline in `constraints.files` with a fixed name list per message
-(devcon-workshop#1): the buyer's accept carries buyer-terms.json and settle.json; the seller's delivery
-carries sticker.png.
+(devcon-workshop#1), the x-deal-v1 files (see ATTACH): offer, agreements, payer and payee legs, and the sticker.
 
 The gateway's conversation rule (dhve/nanda-messagebox-skill legacy/SKILL.md, "Conversation state"):
 the participant who sent the request is its original requester; either side proposes; the other side
@@ -17,8 +16,10 @@ the sticker arrived; the seller delivers it in a new request that names the purc
   mbx me                                       your mailbox address
   mbx resolve <address>                        is that agent listed in the NANDA Index?
   mbx search <words>                           find agents by what they offer (information only)
-  mbx send <address> <text>                    open a conversation (you are the buyer in it); after
-                                               `offers find`, only to the address the user picked
+  mbx send <address> <text> ['{"deal_key": "<64 hex>"}']
+                                               open a conversation (you are the buyer in it); the optional
+                                               constraint is your `dealv1 key`, which the seller's offer is
+                                               addressed to; after `offers find`, only to the address the user picked
   mbx reply <conversation> <kind> <text> [constraints-json] [--attach FILE]... [--invoice]
                                                kind: proposal|accept|decline|cancel; --invoice (a
                                                proposal in a `--pay lexe` run) adds the invoice
@@ -40,12 +41,13 @@ MAX_FILE = 64 * 1024
 # The NANDA Index sits behind Cloudflare, which refuses urllib's default "Python-urllib/3.x" with 403
 # (error 1010, checked 2026-10-31); a named User-Agent is answered.
 USER_AGENT = "devcon-workshop-mbx/1 (+https://github.com/action-state-group/devcon-workshop)"
-# The only files a reply may carry, by kind: the buyer's terms leg and the simulated settle response
-# with its accept (a Lightning accept carries the terms leg only), the sticker with the seller's
-# delivery. A seller's proposal may carry its History card (Studio step 5): the staple, and the
-# shared copy of the card bundle that the buyer's `card open` draws offline.
-ATTACH = {"accept": {"buyer-terms.json", "settle.json"}, "delivery": {"sticker.png"},
-          "proposal": {"history-staple.json", "history-card.bundle"}}
+# The only files a reply may carry, by kind (the x-deal-v1 sale, one file per step of `dealv1`): the seller's proposal
+# carries its offer (offer.sent.json) and, once the buyer agreed, its agreement (seller-agreement.json); the buyer's accept
+# carries its agreement (buyer-agreement.json) and, after paying, its payer leg (payer-leg.json); the seller's delivery carries
+# the sticker and the payee leg (payee-leg.json). A seller's proposal may also carry its History card (Studio step 5): the
+# staple, and the shared copy of the card bundle that the buyer's `card open` draws offline.
+ATTACH = {"accept": {"buyer-agreement.json", "payer-leg.json"}, "delivery": {"sticker.png", "payee-leg.json"},
+          "proposal": {"offer.sent.json", "seller-agreement.json", "history-staple.json", "history-card.bundle"}}
 KINDS = {"request", "proposal", "accept", "decline", "confirm", "cancel"}
 SAFE = re.compile(r"[^A-Za-z0-9 _.,:/@+-]")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -101,6 +103,8 @@ FIELDS = {
     "delivery_for": lambda v: isinstance(v, str) and bool(ID.match(v)),
     "invoice": lambda v: isinstance(v, str) and bool(BOLT11.match(v)),
     "payment_hash": lambda v: isinstance(v, str) and bool(HEX64.match(v)),
+    # The buyer's deal-profile public key, which the seller's offer is addressed to (`dealv1 key`, `dealv1 offer`).
+    "deal_key": lambda v: isinstance(v, str) and bool(HEX64.match(v)),
 }
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 ADDRESS = re.compile(r"^[a-z0-9._-]{1,128}@agentboxnanda\.org$")
@@ -485,11 +489,23 @@ def main(argv):
         ids = [str(x.get("identifier", "")) for x in r.get("candidates", [])]
         print(json.dumps([i for i in ids if URNISH.match(i)], indent=1))
         print("(search shows addresses only, as information: buy only from the address your user gave you)", file=sys.stderr)
-    elif cmd == "send" and len(argv) == 4:
+    elif cmd == "send" and len(argv) in (4, 5):
         a = address(argv[2])
         offers_gate(a)
-        r = call("POST", BASE + "/api/v1/messages", {"to": URN + a, "requestType": "general", "text": argv[3][:500],
-                                                     "idempotencyKey": "send-" + uuid.uuid4().hex})
+        # The request may carry the buyer's deal key and nothing else: the seller's offer is addressed to it.
+        constraints = {}
+        if len(argv) == 5:
+            try:
+                constraints = json.loads(argv[4])
+            except ValueError:
+                die("the constraints are JSON: '{\"deal_key\": \"<64 hex>\"}'", 2)
+            if not (isinstance(constraints, dict) and set(constraints) <= {"deal_key"}
+                    and all(FIELDS[k](v) for k, v in constraints.items())):
+                die("a request may carry only {\"deal_key\": <64 lowercase hex>} (dealv1 key)", 2)
+        body = {"to": URN + a, "requestType": "general", "text": argv[3][:500], "idempotencyKey": "send-" + uuid.uuid4().hex}
+        if constraints:
+            body["constraints"] = constraints
+        r = call("POST", BASE + "/api/v1/messages", body)
         m = r.get("message") if isinstance(r.get("message"), dict) else r
         conv = str(m.get("conversationId") or (r.get("conversation") or {}).get("id") or "")
         if not ID.match(conv):

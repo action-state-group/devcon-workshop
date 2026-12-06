@@ -252,7 +252,8 @@ class Mbx(unittest.TestCase):
             "wrong sha": attach("sticker.png", PNG, sha256="00" * 32),
             "wrong size": attach("sticker.png", PNG, size=1),
             "too big": attach("sticker.png", b"\x89PNG\r\n\x1a\n" + b"0" * (mbx.MAX_FILE + 1)),
-            "terms in a delivery": attach("buyer-terms.json", b"{}"),
+            "agreement in a delivery": attach("buyer-agreement.json", b"{}"),
+            "a v0 terms leg in a delivery": attach("buyer-terms.json", b"{}"),
         }
         self.bought()
         for label, f in cases.items():
@@ -268,11 +269,35 @@ class Mbx(unittest.TestCase):
             out = mbx.parse(self.delivery([{"name": name, "b64": "", "size": 0, "sha256": ""}]))
             self.assertEqual(out["files_refused"], [{"name": "(other)", "reason": "name_not_allowed"}], name)
 
-    def test_accept_saves_terms_and_settle(self):
+    def test_accept_saves_agreement_and_payer_leg(self):
+        out = mbx.parse(self.msg("accept", {"paid": True, "files": [attach("buyer-agreement.json", b'{"a":1}'),
+                                                                      attach("payer-leg.json", b'{"leg":"payer"}')]}))
+        self.assertEqual(sorted(os.path.basename(p) for p in out["files"]), ["buyer-agreement.json", "payer-leg.json"])
+        self.assertIs(out["constraints"]["paid"], True)
+
+    def test_accept_refuses_the_x_deal_v0_files(self):
         out = mbx.parse(self.msg("accept", {"paid": True, "files": [attach("buyer-terms.json", b'{"a":1}'),
                                                                       attach("settle.json", b'{"success":true}')]}))
-        self.assertEqual(sorted(os.path.basename(p) for p in out["files"]), ["buyer-terms.json", "settle.json"])
-        self.assertIs(out["constraints"]["paid"], True)
+        self.assertNotIn("files", out)
+        self.assertEqual(len(out["files_refused"]), 2)
+
+    def test_a_buyer_saves_the_offer_and_the_sellers_agreement_a_seller_does_not(self):
+        files = [attach("offer.sent.json", b'{"agent_input":{}}'), attach("seller-agreement.json", b'{"agreement":1}')]
+        self.bought()
+        out = mbx.parse(self.msg("proposal", {"deal_id": "deal-1", "files": files}))
+        self.assertEqual(sorted(os.path.basename(p) for p in out["files"]), ["offer.sent.json", "seller-agreement.json"])
+
+    def test_a_delivery_carries_the_sticker_and_the_payee_leg(self):
+        self.bought()
+        out = mbx.parse(self.delivery([attach("sticker.png", PNG), attach("payee-leg.json", b'{"leg":"payee"}')]))
+        self.assertEqual(sorted(os.path.basename(p) for p in out["files"]), ["payee-leg.json", "sticker.png"])
+
+    def test_deal_key_is_shown_only_as_64_hex(self):
+        good = "ab" * 32
+        self.assertEqual(mbx.parse(self.msg("request", {"deal_key": good}))["constraints"]["deal_key"], good)
+        out = mbx.parse(self.msg("request", {"deal_key": "AB" * 32}))
+        self.assertNotIn("deal_key", out["constraints"])
+        self.assertIn("deal_key", out["dropped"])
 
     def test_requests_name_a_user_agent(self):
         # Cloudflare in front of the NANDA Index refuses urllib's default "Python-urllib/3.x" (403, 1010).

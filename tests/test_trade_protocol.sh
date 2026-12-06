@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test_trade_protocol.sh: the sticker sale's messages, buyer and seller each through mbx, against a
 # fake gateway that enforces the real conversation rule (tests/fake_conversations.py): the seller may
-# not confirm; the buyer confirms its own latest accept once the delivery has arrived.
+# not confirm; the buyer confirms its own latest accept once the delivery has arrived. The x-deal-v1 files ride along:
+# offer, agreements, payer and payee legs (agent/bin/mbx ATTACH).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 MBX=$here/../agent/bin/mbx
@@ -16,20 +17,38 @@ STICKER=$here/../agent/fixtures/sticker.png
 DIGEST=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$STICKER")
 TERMS='{"item":"digital fox sticker","quantity":1,"price_minor":50,"currency":"USD"}'
 
-conv=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." | jq -r .conversation)
-req=$(as seller wait 5); [ "$(jq -r .kind <<<"$req")" = request ] || fail "seller got no request"
-prop=$(as seller reply "$conv" proposal "Fox sticker, 50 cents." "{\"deal_id\":\"deal-1\",\"offer_digest\":\"$(printf a%.0s {1..64})\",\"terms\":$TERMS,\"content_digest\":\"$DIGEST\",\"price_cents\":50}" | jq -r .message_id)
-got=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.you_are+" "+.constraints.content_digest' <<<"$got")" = "proposal buyer $DIGEST" ] || fail "buyer's view of the proposal: $got"
-echo '{"leg":"terms"}' > "$T/buyer-terms.json"; echo '{"success":true}' > "$T/settle.json"
-as buyer reply "$conv" accept "Paid." "{\"proposalId\":\"$prop\",\"deal_id\":\"deal-1\",\"paid\":true}" --attach "$T/buyer-terms.json" --attach "$T/settle.json" >/dev/null
-acc=$(as seller wait 5); [ "$(jq -r '.kind+" "+(.files|length|tostring)' <<<"$acc")" = "accept 2" ] || fail "seller's view of the accept: $acc"
+KEY=$(printf 'ab%.0s' $(seq 32))
+# a request names no files, only the buyer's deal key; anything else is refused before it is sent
+if as buyer send shop@agentboxnanda.org "One fox sticker, please." '{"deal_key":"nope"}' 2>/dev/null; then fail "mbx send took a bad deal key"; fi
+if as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\",\"x\":1}" 2>/dev/null; then fail "mbx send took an extra constraint"; fi
+conv=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\"}" | jq -r .conversation)
+req=$(as seller wait 5); [ "$(jq -r '.kind+" "+.constraints.deal_key' <<<"$req")" = "request $KEY" ] || fail "seller got no request with the buyer's deal key: $req"
+echo '{"agent_input":{"body":{"role":"seller"}}}' > "$T/offer.sent.json"
+CONS="\"deal_id\":\"deal-1\",\"offer_digest\":\"$(printf a%.0s {1..64})\",\"terms\":$TERMS,\"content_digest\":\"$DIGEST\",\"price_cents\":50"
+prop=$(as seller reply "$conv" proposal "Fox sticker, 50 cents." "{$CONS}" --attach "$T/offer.sent.json" | jq -r .message_id)
+got=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.you_are+" "+.constraints.content_digest+" "+(.files|map(split("/")|last)|join(","))' <<<"$got")" = "proposal buyer $DIGEST offer.sent.json" ] || fail "buyer's view of the proposal: $got"
+# the buyer agrees first (the offer's recipient), the seller answers with its agreement in a proposal of its own
+echo '{"agreement":"buyer"}' > "$T/buyer-agreement.json"
+as buyer reply "$conv" accept "Agreed." "{\"proposalId\":\"$prop\",\"deal_id\":\"deal-1\",\"paid\":false}" --attach "$T/buyer-agreement.json" >/dev/null
+acc=$(as seller wait 5); [ "$(jq -r '.kind+" "+(.files|map(split("/")|last)|join(","))' <<<"$acc")" = "accept buyer-agreement.json" ] || fail "seller's view of the agreement accept: $acc"
+echo '{"agreement":"seller"}' > "$T/seller-agreement.json"
+prop2=$(as seller reply "$conv" proposal "Agreed, pay now." "{$CONS}" --attach "$T/seller-agreement.json" | jq -r .message_id)
+got=$(as buyer wait 5); [ "$(jq -r '.kind+" "+(.files|map(split("/")|last)|join(","))' <<<"$got")" = "proposal seller-agreement.json" ] || fail "buyer's view of the seller's agreement: $got"
+echo '{"leg":"payer"}' > "$T/payer-leg.json"
+as buyer reply "$conv" accept "Paid." "{\"proposalId\":\"$prop2\",\"deal_id\":\"deal-1\",\"paid\":true}" --attach "$T/payer-leg.json" >/dev/null
+acc=$(as seller wait 5); [ "$(jq -r '.kind+" "+(.files|map(split("/")|last)|join(","))' <<<"$acc")" = "accept payer-leg.json" ] || fail "seller's view of the payer leg: $acc"
+# the old x-deal-v0 files are not carried any more
+echo '{}' > "$T/buyer-terms.json"
+if as buyer reply "$conv" accept "Paid." "{\"proposalId\":\"$prop2\",\"paid\":true}" --attach "$T/buyer-terms.json" 2>/dev/null; then fail "mbx carried a v0 terms leg"; fi
 # The seller may not confirm (the real gateway's 409); mbx does not even offer it.
 if as seller confirm "$conv" "Delivered." 2>/dev/null; then fail "the seller could confirm"; fi
 if as seller reply "$conv" confirm "Delivered." 2>/dev/null; then fail "mbx reply sent a confirm"; fi
-as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$STICKER" >/dev/null
+echo '{"leg":"payee"}' > "$T/payee-leg.json"
+as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$STICKER" --attach "$T/payee-leg.json" >/dev/null
 d=$(as buyer wait 5)
 [ "$(jq -r '.kind+" "+.conversation+" "+.you_are' <<<"$d")" = "delivery $conv buyer" ] || fail "buyer's view of the delivery: $d"
-f=$(jq -r '.files[0]' <<<"$d"); [ "$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$f")" = "$DIGEST" ] || fail "delivered bytes differ"
+f=$(jq -r '.files[] | select(endswith("sticker.png"))' <<<"$d"); [ "$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$f")" = "$DIGEST" ] || fail "delivered bytes differ"
+jq -e '.files | map(split("/")|last) | index("payee-leg.json")' <<<"$d" >/dev/null || fail "the delivery's payee leg was not saved: $d"
 as buyer confirm "$conv" "Received, thank you." >/dev/null || fail "the buyer's confirm was refused"
 c=$(as seller wait 5); [ "$(jq -r .kind <<<"$c")" = confirm ] || fail "seller got no confirm: $c"
-echo "ok   trade protocol: request, proposal, paid accept, the seller's delivery, the buyer's confirm (seller may not confirm)"
+echo "ok   trade protocol: request with the deal key, offer, both agreements, paid accept with the payer leg, delivery with the payee leg, the buyer's confirm (seller may not confirm)"
