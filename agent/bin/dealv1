@@ -127,8 +127,17 @@ received)
   dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"; amount=$3 fee=$4 rtype=$5 ref=$6 net=${7:-}
   deal receive "$2" >/dev/null || die "the payer leg was not kept"
   flags=(--payment-ref-type "$rtype" --payment-ref "$ref"); [ -z "$net" ] || flags+=(--payment-ref-network "$net")
-  deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" --out "$dir/outgoing/payee-leg.json" >/dev/null \
-    || die "could not seal what you received"
+  if [ "$rtype" = ln.payment_hash ]; then
+    # A Lightning payment is sealed with its proof: the preimage `lightning receive` kept in the 0600 transaction file goes to
+    # `deal settle` on standard input (never as an argument), with the node id the payment came to, from the invoice file.
+    tx=$dir/outgoing/ln-transaction.json inv=$dir/outgoing/ln-invoice.json; need_file "$tx"; need_file "$inv"
+    node=$(jq -r '.payee // empty' "$inv"); [[ $node =~ ^[0-9a-f]{66}$ ]] || die "the invoice file names no receiving node"
+    jq -r '.preimage // empty' "$tx" | deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" \
+      --preimage-file - --received-to "$node" --out "$dir/outgoing/payee-leg.json" >/dev/null || die "could not seal what you received and its proof"
+  else
+    deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" --out "$dir/outgoing/payee-leg.json" >/dev/null \
+      || die "could not seal what you received"
+  fi
   jq -nc --arg f "$dir/outgoing/payee-leg.json" '{received:true, file:$f}' ;;
 deliver)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")

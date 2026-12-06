@@ -113,7 +113,7 @@ grep -aq "$HASH" "$db" || fail "the sealed records do not name the payment hash"
 # Neither the preimage nor the invoice is kept anywhere, except the files that hold them.
 # The seller's preimage is sealed (Steven: seal the preimage, not the BOLT11) and kept in the file it
 # was sealed from; nowhere else, and never printed.
-grep -aqF "$PREIMAGE" "$db" || fail "the preimage is not sealed in the seller's records (x-deal-v1 settle has no preimage input yet: evidencebook#1347)"
+grep -aqF "$PREIMAGE" "$db" || fail "the preimage is not sealed in the seller's records"
 if grep -rlaF "$PREIMAGE" "$T" | grep -vE "^$T/seller/(\.local/share/capsule-deal/|deals/$CONV/outgoing/ln-transaction\.json$)" | grep -q .; then
   grep -rlaF "$PREIMAGE" "$T"; fail "a preimage was kept outside the seller's transaction file and deal store"
 fi
