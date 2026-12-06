@@ -29,7 +29,6 @@ STICKER=$D/agent/fixtures/sticker.png
 DIGEST=$(sha256sum "$STICKER" | cut -d' ' -f1)
 PREIMAGE=$(printf '9e%.0s' $(seq 32))
 HASH=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$PREIMAGE")
-PAYEE=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import fake_sidecar; print(fake_sidecar.PAYEE)' "$here")
 CONV=conv-ln
 SHOP=shop@agentboxnanda.org
 home() { # name: a participant's HOME with its deal store

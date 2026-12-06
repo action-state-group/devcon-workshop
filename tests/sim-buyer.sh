@@ -17,6 +17,7 @@ for who in seller buyer; do
   deal $who init --dir "$T/$who/.local/share/capsule-deal" --materiality builtin:neutral --no-witness >/dev/null
 done
 # The buyer's rules checker is pinned as devcon8 trade pins it on a buying run.
+# shellcheck disable=SC2016  # the inner script expands in the child shell
 as buyer env D="$D" ST="$T/buyer/.devcon8" bash -c '. "$D/lib/common.sh"; pin_rules_checker' || fail "could not pin the rules checker"
 # The two digests versions.lock pins are the packs the built checker reports for a buyer and for a seller.
 for role in buyer seller; do
