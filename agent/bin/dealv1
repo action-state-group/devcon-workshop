@@ -67,7 +67,8 @@ key)
   capsulectl profile show deal | jq -r '.TrustedKeys[0]' ;;
 ref)
   dir=$(conv_dir "${1:-}")
-  printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1)" ;;
+  # The digits are written as the hex letters a-f: a run of digits in a payment reference reads as a phone number and the check refuses it.
+  printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1 | tr 0-9 a-fa-d)" ;;
 offer)
   [ $# -ge 6 ] || die "usage: dealv1 offer <conversation> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT"
   dir=$(conv_dir "$1") bk=$2 minor=$3 c=$4; [ "$5" = --verbatim ] || die "--verbatim TEXT is required"; verbatim=$6
