@@ -291,7 +291,10 @@ def wallet(command, timeout=30, refused_ok=False):
             if str(e).startswith("HTTP 404"):
                 return None
             die(f"the wallet refused the payment lookup: {e}")
-        return _tx(r) if isinstance(r, dict) else None
+        # Only the 404 above means "no such payment": any other answer without this payment is a failed lookup.
+        if not (isinstance(r, dict) and r.get("hash") == command["hash"]):
+            die("the wallet's payment lookup answered without that payment; nothing is known about it, run this again")
+        return _tx(r)
     die(f"unknown wallet operation {name}", 2)
 
 
@@ -424,7 +427,13 @@ def payment_state(conv, h):
     or stopped part-way) or "succeeded". A new purchase of the same item waits for "none" or "failed"."""
     if os.path.exists(os.path.join(DEALS, conv, "outgoing", "payment.json")):
         return "succeeded"
-    return load(SPENT, {}).get(h, {}).get("status", "none")
+    status = load(SPENT, {}).get(h, {}).get("status", "none")
+    if status == "reserved":
+        # The wallet may have finished it since. Only reported: the reservation stays, and nothing is paid again.
+        tx = wallet({"command": "payment", "hash": h})
+        if tx and not tx.get("inbound") and tx.get("status") in ("succeeded", "failed"):
+            return tx["status"]
+    return status
 
 
 def cmd_inspect(conv):
