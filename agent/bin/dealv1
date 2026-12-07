@@ -57,7 +57,7 @@ admit() { # deal-dir deal-id minor currency
 offer_json() { # to role minor currency
   jq -n --arg to "$1" --arg role "$2" --argjson m "$3" --arg c "$4" --arg i "$ITEM" --arg pd "$(jq -r '.pack_id' "$PACK" >/dev/null; sha256sum "$PACK" | cut -d' ' -f1)" \
     --arg by "$(now_plus 1day)" --arg due "$(now_plus 1day)" --arg end "$(now_plus 2days)" \
-    '{role:$role, to:$to, terms:{item:$i, quantity:1, currency:$c}, pack_digest:$pd, agree_by:$by,
+    '{role:$role, to:$to, terms:{item:$i, quantity:1, price_minor:$m, currency:$c}, pack_digest:$pd, agree_by:$by,
       terms_rows:{rows:[{id:"paid_as_agreed", owed_by:"buyer", owed:{amount_minor:$m, currency:$c}, recomputed:true, due:{at:$due}, window_end:{at:$end}}], named:{}},
       adjudicator:null, forums:[], witnesses:[]}'
 }
@@ -114,7 +114,7 @@ agree-buyer)
   # in the currency asked, with one row the buyer owes, no referee, and time left to agree. Its digest is the one to agree to.
   me=$(capsulectl profile show deal | jq -r '.TrustedKeys[0]')
   jq -e --arg me "$me" --arg i "$ITEM" --argjson m "$minor" --arg c "$c" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    .agent_input.body as $b | $b.role == "seller" and $b.to == $me and $b.terms == {item:$i, quantity:1, currency:$c}
+    .agent_input.body as $b | $b.role == "seller" and $b.to == $me and $b.terms == {item:$i, quantity:1, price_minor:$m, currency:$c}
     and ($b.terms_rows.rows | length == 1) and $b.terms_rows.rows[0].id == "paid_as_agreed" and $b.terms_rows.rows[0].owed_by == "buyer"
     and $b.terms_rows.rows[0].owed == {amount_minor:$m, currency:$c} and $b.adjudicator == null and ($b.forums | length == 0)
     and $b.agree_by > $now' "$file" >/dev/null || die "the offer is not the one asked for (seller, to your key, $ITEM, $minor $c, no referee, not expired): do not agree; decline"
@@ -154,12 +154,13 @@ received)
 check)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
   if [ $# = 4 ] && [ "$2" = --price ]; then # the price your user said to commit at, so the check sees it
-    whole "$3" price; cur "$4"
-    jq -n --arg i "$ITEM" --argjson m "$3" --arg c "$4" '{action:"commit", amount_minor:$m, terms:{item:$i, quantity:1, price_minor:$m, currency:$c}}' >"$dir/commit.json"
+    minor=$3 c=$4
   else
     [ $# -le 1 ] || die "usage: dealv1 check <conversation> [--price <minor> <USD|BTC>]"
-    jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
+    minor=$(jq -r '.price_minor // empty' "$dir/deal.json") c=$(jq -r '.currency // empty' "$dir/deal.json") # the offered price
   fi
+  whole "$minor" price; cur "$c"
+  jq -n --arg i "$ITEM" --argjson m "$minor" --arg c "$c" '{action:"commit", amount_minor:$m, terms:{item:$i, quantity:1, price_minor:$m, currency:$c}}' >"$dir/commit.json"
   chk=$(deal check --deal "$id" --input "$dir/commit.json")
   jq -c '{check_id}' <<<"$chk" >"$dir/commit-check.json"
   # A pause is not a pass: nothing is sent until your user approves it and the approval note says proceed (the generic approval

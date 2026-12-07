@@ -94,6 +94,9 @@ deal buyer tick --now >/dev/null
 deal buyer standard-history card --out "$T/card.bundle" >/dev/null || fail "the History card was not built"
 as buyer capsulectl presentation build --bundle "$T/card.bundle" --out "$T/card.html" >/dev/null || fail "the History card page was not drawn"
 
+# The offer states its price in the terms, which a terms checker reads at the commit.
+jq -e '.agent_input.body.terms.price_minor == 50' "$T/seller/deals/conv-1/outgoing/offer.sent.json" >/dev/null || fail "the offer's terms state no price"
+
 # A second sale on the same stores: nothing carries over (a fresh offer, admission, check and payment reference).
 as seller dealv1 offer conv-3 "$bkey" 50 USD --verbatim "$SELLER_SAYS" > "$T/offered3.json"
 [ "$(jq -r .deal_id "$T/offered3.json")" != "$id" ] || fail "a second sale reused the first deal"

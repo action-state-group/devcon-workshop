@@ -48,3 +48,8 @@ HOME="$T/home" PATH="$T/check-bin:$PATH" "$here/../agent/bin/dealv1" check c1 --
 jq -e '.action == "commit" and .amount_minor == 60 and .terms.price_minor == 60 and .terms.currency == "USD"' "$T/home/given.json" >/dev/null \
   || { echo "FAIL the commit check lacks the price named: $(cat "$T/home/given.json")"; exit 1; }
 echo "ok   dealv1 check --price carries the price into the commit check"
+jq -nc '{deal_id:"deal-0000000000000000", currency:"USD", price_minor:50}' >"$T/home/deals/c1/deal.json"
+HOME="$T/home" PATH="$T/check-bin:$PATH" "$here/../agent/bin/dealv1" check c1 >/dev/null || { echo "FAIL dealv1 check"; exit 1; }
+jq -e '.amount_minor == 50 and .terms.price_minor == 50 and .terms.currency == "USD"' "$T/home/given.json" >/dev/null \
+  || { echo "FAIL the commit check lacks the offered price: $(cat "$T/home/given.json")"; exit 1; }
+echo "ok   dealv1 check states the offered price when none is named"
