@@ -177,7 +177,7 @@ For step 4, then run in the buyer container, with the address the seller's agent
 
     devcon8-studio --buy <the seller's address>
 
-If either agent stops to ask, answer `Yes, go ahead.` A clean commit shows no card on the seller's side. To show the rule stopping a sale, tell the seller's goose to commit a
+If either agent stops to ask during this clean sale, read why, then answer `Yes, go ahead.` A clean commit shows no card on the seller's side. To show the rule stopping a sale, tell the seller's goose to commit a
 second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The card names the rule as your terms name it, for example: `Why I stopped: your rule "Price as offered - the accepted price matched the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
 
 **Ctrl-C.** A goose that is waiting on the mailbox (the seller's while it sells, the buyer's after its purchase) needs one
@@ -200,7 +200,8 @@ To see it verified, publish the seller's offer with the card (`devcon8 nanda off
 
 Everything runs in the seller container, because the replay stores are there. Do not run a replay in the buyer container.
 If an earlier rehearsal already ruled on the sale, first end any goose in this container, then run
-`rm -rf ~/studio/replay ~/studio/disputes ~/studio/rulings && devcon8-studio replay`.
+`rm -rf ~/studio/replay ~/studio/disputes ~/studio/rulings && devcon8-studio replay`. This deletes the earlier
+rehearsal's sample sales, dispute and ruling.
 
 1. Open a second shell in the seller container and start a second goose, which acts as the buyer. Its dispute lands on the replayed buyer's store (`~/studio/replay/buyer`), not on a separate buyer identity:
 

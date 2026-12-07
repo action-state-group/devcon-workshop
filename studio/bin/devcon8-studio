@@ -46,7 +46,7 @@ if [ "${1:-}" = replay ]; then
   mkdir -p "$home"
   # The seller, the buyer and the referee each get their own store; the referee rules on the one disputed sale (`referee rule`).
   bash "$D/studio/replay/scripts/studio-replay-v1.sh" seed "$D/studio/replay/testdata/studio/sticker-trades.json" \
-    "$home/seller" "$home/buyer" "$home/referee" >"$home/replay.log" || { echo "devcon8-studio: the replay failed (see $home/replay.log); delete $home and run devcon8-studio replay again. If a line above says \"signal: killed\", the container ran out of memory: end the running goose sessions first (Ctrl-C twice)." >&2; exit 1; }
+    "$home/seller" "$home/buyer" "$home/referee" >"$home/replay.log" || { echo "devcon8-studio: the replay failed (see $home/replay.log); delete $home and run devcon8-studio replay again. If a line above says \"signal: killed\", the container ran out of memory: end the running goose sessions (Ctrl-C twice at the empty prompt) before you run it again." >&2; exit 1; }
   tail -n 1 "$home/replay.log" | jq -r .disputable >"$home/disputable"
   grep -Eq '^deal-[0-9a-f]{16}$' "$home/disputable" || { rm -f "$home/disputable"; echo "devcon8-studio: the replay named no disputed sale (see $home/replay.log)" >&2; exit 1; }
   : >"$home/seller-price-row"  # these sales carry the row step 6 disputes, charged_as_agreed
