@@ -29,7 +29,7 @@ the sticker arrived; the seller delivers it in a new request that names the purc
   mbx confirm <conversation> <text>            buyer: confirm (names your latest accept for you)
   mbx wait [seconds]                           the next message, parsed (default 90 s; exit 3 on timeout)
 """
-import base64, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
+import base64, fcntl, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 
 BASE = os.environ.get("MBX_BASE", "https://connectors-production-9b5a.up.railway.app")
 INDEX = "https://api.nandaindex.org/api/v1"
@@ -470,6 +470,40 @@ def block_payment(conv):
         save_json(path, {"history": "claimed"})
 
 
+def take_invoice(conv):
+    """The BOLT11 `lightning invoice` saved for this conversation, marked sent before it leaves (a send
+    whose result is unknown counts as sent). The lock is the one `lightning invoice` holds."""
+    out = os.path.join(DEALS, conv, "outgoing")
+    path = os.path.join(out, "invoice.json")
+    missing = f"no invoice for this conversation: run 'lightning invoice {conv}' first"
+    if not os.path.exists(path):
+        die(missing, 2)
+    lock = os.open(os.path.join(out, "invoice.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(path) as f:
+                saved = json.load(f)
+            bolt11, expires = saved.get("bolt11", ""), saved.get("expires_at_ms", 0)
+        except (FileNotFoundError, ValueError, AttributeError):
+            die(missing, 2)
+        if not BOLT11.match(str(bolt11)):
+            die("the saved invoice is not a mainnet BOLT11 invoice with an amount", 2)
+        if not isinstance(expires, int) or expires <= (time.time() + 600) * 1000:
+            if saved.get("sent") is False:
+                die(f"the saved invoice expires within 10 minutes: run 'lightning invoice {conv}' again, then send", 2)
+            die(f"this conversation's invoice was already sent and expires within 10 minutes (or has expired). Do not make another: "
+                f"the buyer keeps only the first. Wait until 2 minutes after it expires, then run 'lightning receive {conv} {saved.get('payment_hash')}'. "
+                f"If it was paid, carry on with this deal; if not, cancel it (mbx reply {conv} cancel <text>). The buyer can then start a new purchase", 2)
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({**saved, "sent": True}, f, indent=1)
+        os.replace(path + ".tmp", path)
+        return bolt11
+    finally:
+        os.close(lock)
+
+
 def attachments(kind, rest):
     """Parse [constraints-json] [--attach FILE]... for a message of this kind."""
     constraints, files, invoice = {}, [], False
@@ -562,17 +596,7 @@ def main(argv):
         if invoice:
             if kind != "proposal":
                 die("only a proposal carries an invoice", 2)
-            try:
-                with open(os.path.join(DEALS, conv, "outgoing", "invoice.json")) as f:
-                    saved = json.load(f)
-                bolt11, expires = saved.get("bolt11", ""), saved.get("expires_at_ms", 0)
-            except (FileNotFoundError, ValueError, AttributeError):
-                die(f"no invoice for this conversation: run 'lightning invoice {conv}' first", 2)
-            if not BOLT11.match(str(bolt11)):
-                die("the saved invoice is not a mainnet BOLT11 invoice with an amount", 2)
-            if not isinstance(expires, int) or expires <= (time.time() + 600) * 1000:
-                die(f"the saved invoice expires within 10 minutes: run 'lightning invoice {conv}' again, then send", 2)
-            constraints["invoice"] = bolt11
+            constraints["invoice"] = take_invoice(conv)
         r = call("POST", f"{BASE}/api/v1/conversations/{conv}/replies",
                  {"kind": kind, "text": text[:500], "constraints": constraints, "idempotencyKey": f"reply-{conv}-{kind}-{uuid.uuid4().hex[:8]}"})
         mid = sent_id(r)

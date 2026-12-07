@@ -99,7 +99,8 @@ prompt: |
     proposal also carries the seller's Lightning invoice: send it with `mbx reply ... --invoice`;
     `mbx wait` saves it for `lightning pay` and shows the buyer `rail: lightning` and
     `invoice_msat` (what the invoice asks, in msat; 1 sat = 1,000 msat) instead of the invoice. Only the conversation's
-    first invoice is kept. The buyer's paid accept also carries `payment_hash` in its constraints.{% else %} The buyer's paid accept carries
+    first invoice is kept, so a sent invoice is never made again: when `lightning invoice` or `mbx reply --invoice`
+    says it was already sent and is about to expire, tell your user and do exactly what it says. The buyer's paid accept also carries `payment_hash` in its constraints.{% else %} The buyer's paid accept carries
     {proposalId, deal_id, paid: true}.{% endif %}
   - The gateway's rule: only the conversation's requester (the buyer, who asked) confirms, and a
     confirm names the latest accept. So the seller hands over the sticker with `mbx deliver`, a
@@ -213,7 +214,9 @@ prompt: |
   `paid: true` and `payment_hash` in its constraints, attaching payer-leg.json. If `lightning pay`
   refuses or fails, nothing was paid unless it says so: tell your user and hold; when it says this
   conversation cannot be paid (a failed or expired invoice), cancel the deal and, if your user wants, start
-  a new purchase with `mbx send`.{% else %} Act as its verdict says (above): run `pay-x402 <conversation> PRICE
+  a new purchase with `mbx send`. Before any new purchase after a cancelled Lightning deal (yours or the shop's), run
+  `lightning inspect <the old conversation>` and ask your user: buy again only on their yes and only when `your_payment`
+  is `none` or `failed`; otherwise tell your user a payment may have left, and hold.{% else %} Act as its verdict says (above): run `pay-x402 <conversation> PRICE
   <content_digest> <check_id>` (it counts the payment on your deal, "pays" on the test network and seals your payer leg,
   `~/deals/<conversation>/outgoing/payer-leg.json`). Then send a NEW accept naming the seller's latest proposal, with
   `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), compare the saved sticker.png's sha256

@@ -129,6 +129,39 @@ class Mbx(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0][2]["constraints"]["invoice"], invoice)
 
+    def test_a_sent_invoice_near_expiry_says_cancel_not_reissue(self):
+        import time as _t
+        out = os.path.join(mbx.DEALS, "conv_9", "outgoing")
+        os.makedirs(out)
+        path = os.path.join(out, "invoice.json")
+        invoice = "lnbc5u1p" + ("qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 8)[:240]
+
+        def reply(saved):
+            if saved is not None:
+                with open(path, "w") as f:
+                    json.dump(saved, f)
+            err = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    mbx.main(["mbx", "reply", "conv_9", "proposal", "offer", "{}", "--invoice"])
+            except (SystemExit, OSError):
+                pass
+            with open(path) as f:
+                return err.getvalue(), json.load(f)
+
+        def lost(*a, **k):
+            raise OSError("no answer from the gateway")
+
+        later = {"bolt11": invoice, "payment_hash": "ab" * 32, "expires_at_ms": int((_t.time() + 3600) * 1000), "sent": False}
+        soon = {**later, "expires_at_ms": int((_t.time() + 300) * 1000)}
+        mbx.call = lost
+        self.assertIs(reply(later)[1]["sent"], True, "a send with no answer counts as sent")
+        self.assertIn("run 'lightning invoice conv_9' again", reply(soon)[0])
+        err, kept = reply({**soon, "sent": True})
+        self.assertIn("cancel this deal", err)
+        self.assertNotIn("run 'lightning invoice", err)
+        self.assertEqual(kept, {**soon, "sent": True})
+
     def test_a_damaged_invoice_file_does_not_block_the_next_invoice(self):
         invoice = "lnbc5u1p" + ("qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 8)[:240]
         with open(os.path.join(mbx.STATE, "buying.json"), "w") as f:
