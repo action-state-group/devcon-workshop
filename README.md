@@ -442,6 +442,7 @@ refuses any address but the one you picked; with no shortlist it works as before
   bundle an older capsulectl cannot open the store afterwards. Answer no and nothing is moved; to start
   with a fresh profile instead, follow what it prints. In this workshop the admission decision rests on the amount only;
   the other inputs are fixed demo values, not checks of the other side.
+  A live purchase names no referee, so it cannot be disputed yet ([#126](https://github.com/action-state-group/devcon-workshop/issues/126)).
 - **Your History card.** See "Make your History card" below; run it after a sale or purchase.
 
 ### Trade with yourself: a walkthrough (simulated payment)

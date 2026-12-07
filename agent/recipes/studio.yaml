@@ -262,8 +262,10 @@ prompt: |
     they said was wrong, in their words>"`. It seals the dispute on that deal and decides nothing. Only the
     replay's sale that `dispute sale` printed can be disputed (its offers name the referee): tell your user in one
     sentence that the dispute is recorded and that a referee rules on it. A deal from a live purchase names no
-    referee, so no dispute can be recorded on it: do not run `dispute` on it; say so, and that the replay's sale is
-    the one a referee rules on. You do not rule, and you do not say who is right.
+    referee: never offer a dispute or a ruling on it, and do not run `dispute` on it. If your user asks, say plainly that
+    this deal names no referee, so it cannot be disputed; evidencebook refuses it: "the agreement of deal <id> names no
+    adjudicator and no forum, so no dispute is possible" (with the deal's id). You do not rule, and you do not say who
+    is right.
   - The referee is not you and not your user: a fixed node the presenter runs (`referee rule`). When your
     user asks what became of the dispute, run `dispute show <deal>` (no --store: it finds the deal) and say its sentence exactly as it
     prints, whichever side you are on. Until the referee rules, it prints that nothing is ruled yet.
