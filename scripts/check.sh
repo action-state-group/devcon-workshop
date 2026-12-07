@@ -193,7 +193,7 @@ studio_layer() {
 studio_path() {
   case "$1" in
     studio/* | agent/bin/mbx | agent/bin/offers | agent/bin/dealv1 | agent/bin/pay-x402 | agent/bin/lightning | agent/fixtures/admission/* | \
-      lib/trade.sh | bin/devcon8 | agent/recipes/* | versions.lock | build/capsulectl.sh | \
+      lib/trade.sh | lib/nanda.sh | bin/devcon8 | agent/recipes/* | versions.lock | build/capsulectl.sh | \
       tests/studio-* | tests/test_build_recipe.py | scripts/check.sh | .github/workflows/studio.yml) return 0 ;;
     *) return 1 ;;
   esac

@@ -408,6 +408,26 @@ class Mbx(unittest.TestCase):
         self.proposal({"price_msat": 400})
         self.assertNotIn("history_sha256", held())
 
+    def test_a_proposal_that_stops_half_way_leaves_payment_blocked(self):
+        self.pick(self.LN)
+        self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")
+        path = os.path.join(mbx.DEALS, "conv_1", "offer-check.json")
+        with open(path, "w") as f:
+            json.dump({"history": "verified", "history_checkpoint_key": "c" * 64}, f)
+        real, mbx.offer_check = mbx.offer_check, lambda *a: (_ for _ in ()).throw(KeyboardInterrupt())
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.proposal({"price_msat": 400})
+        finally:
+            mbx.offer_check = real
+        with open(path) as f:
+            self.assertEqual(json.load(f), {"history": "claimed"})
+
+    def test_a_purchase_by_address_takes_no_later_pick(self):
+        mbx.save_state("picks.json", {"conv_1": None})
+        self.pick(self.LN)
+        self.assertNotIn("offer_check", self.proposal({"price_msat": 400}))
+
     def test_a_later_pick_does_not_change_what_a_conversation_is_held_to(self):
         self.pick(self.LN)
         held = mbx.picked_offer()

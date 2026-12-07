@@ -163,7 +163,7 @@ class Lightning(unittest.TestCase):
                 f.write(v if isinstance(v, str) else json.dumps(v))
 
         ok = {"item": "claimed", "price": "verified", "rail": "verified", "amount": 500000, "unit": "msat"}
-        for bad, why in ((dict(ok, price="mismatch"), "price mismatch"), (dict(ok, history="claimed"), "not opened"),
+        for bad, why in ((dict(ok, price="mismatch"), "price mismatch"), (dict(ok, history="claimed"), "not opened"), (dict(ok, history="verified"), "not opened"),
                          (dict(ok, amount=400000), "asks 400000 msat"), (dict(ok, unit="usd_cent"), "not a Lightning price"),
                          ("not json", "damaged"), ("", "damaged"), ("[]", "damaged")):
             put(bad)
@@ -171,7 +171,7 @@ class Lightning(unittest.TestCase):
             self.assertNotEqual(code, 0, bad)
             self.assertIn(why, err)
             self.assertEqual(self.sent(), [], "nothing is sent to the wallet")
-        put(dict(ok, history="verified"))
+        put(dict(ok, history="verified", history_checkpoint_key="c" * 64))
         self.assertEqual(self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)[0], 0)
 
     def test_a_second_payment_in_one_conversation_is_refused(self):

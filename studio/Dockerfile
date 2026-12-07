@@ -20,6 +20,8 @@ RUN rm -rf /opt/devcon8/plugin-assets /opt/devcon8/agent/skills/deal
 COPY --from=capsulectl /out/bin/ /opt/devcon8/bin/
 COPY --from=capsulectl /out/agent/ /opt/devcon8/agent/
 COPY --from=capsulectl /out/plugin-assets/ /opt/devcon8/plugin-assets/
+# The scripts below read these pins (the rules checker's pack digests among them); the base's are older.
+COPY versions.lock /opt/devcon8/versions.lock
 ARG STUDIO_SKILLS_REPO
 ARG STUDIO_SKILLS_COMMIT
 ARG STUDIO_TERMS_ENTRY

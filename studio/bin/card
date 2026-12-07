@@ -129,7 +129,10 @@ open)
   mkdir -p "$OUT"; stage
   cp "$f" "$w/staple.json"  # what is hashed is what is verified
   sum=$(sha256sum "$w/staple.json" | cut -d' ' -f1)
-  jq -e '.staple.reply.derivation == "history_card/2"' "$w/staple.json" >/dev/null 2>&1 || not_verified "the file is not a history_card/2 staple"
+  # Only the shape `card staple` writes: the verifier would read a top-level `history` or `profile` instead of `.staple`.
+  jq -e '(keys - ["derivation", "spec_version", "staple", "voice"]) == [] and .derivation == "history_card/2"
+    and (.staple | keys) == ["reply", "request"] and .staple.reply.derivation == "history_card/2"' "$w/staple.json" >/dev/null 2>&1 \
+    || not_verified "the file is not a history_card/2 staple"
   chk=$(dirname "$f")/offer-check.json
   field() { jq -r --arg k "$1" '.[$k] // "" | strings' "$chk" 2>/dev/null || true; }
   key=$(field history_key) ckey=$(field history_checkpoint_key)

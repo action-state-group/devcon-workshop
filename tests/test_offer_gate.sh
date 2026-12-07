@@ -28,13 +28,16 @@ echo '{"item":"claimed","price":"verified","rail":"verified","history":"claimed"
 out=$(pay c1 50 "$D" "$C") && { echo "FAIL paid with the card not opened"; exit 1; }
 grep -q 'card' <<<"$out" || { echo "FAIL no card reason: $out"; exit 1; }
 echo "ok   pay-x402 refuses while the announced card is not opened"
+echo '{"item":"claimed","price":"verified","rail":"verified","history":"verified","amount":50,"unit":"usd_cent"}' > "$T/home/deals/c1/offer-check.json"
+if pay c1 50 "$D" "$C" >/dev/null; then echo "FAIL paid on a card an older image marked verified under one key"; exit 1; fi
+echo "ok   pay-x402 refuses an older one-key 'verified'"
 echo '{"item":"claimed","price":"verified","rail":"verified","amount":50,"unit":"usd_cent"}' > "$T/home/deals/c1/offer-check.json"
 out=$(pay c1 5000 "$D" "$C") && { echo "FAIL paid another amount"; exit 1; }
 grep -q '50 cents' <<<"$out" || { echo "FAIL no amount reason: $out"; exit 1; }
 echo '{"item":"claimed","price":"verified","rail":"verified","amount":400,"unit":"msat"}' > "$T/home/deals/c1/offer-check.json"
 pay c1 400 "$D" "$C" >/dev/null && { echo "FAIL paid x402 for a Lightning price"; exit 1; }
 echo "ok   pay-x402 refuses any amount or rail but the one asked"
-echo '{"item":"claimed","price":"verified","rail":"verified","history":"verified","amount":50,"unit":"usd_cent"}' > "$T/home/deals/c2/offer-check.json"
+echo '{"item":"claimed","price":"verified","rail":"verified","history":"verified","history_checkpoint_key":"cc","amount":50,"unit":"usd_cent"}' > "$T/home/deals/c2/offer-check.json"
 pay c2 50 "$D" "$C" >/dev/null || { echo "FAIL refused a proposal that matches"; exit 1; }
 [ -s "$T/home/deals/c2/outgoing/payer-leg.json" ] || { echo "FAIL no payer leg after a match"; exit 1; }
 echo "ok   pay-x402 pays when nothing mismatches"

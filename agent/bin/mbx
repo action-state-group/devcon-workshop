@@ -234,7 +234,8 @@ def offer_check(shop, c, saved, conv=None):
     a mismatch, never silently accepted. `amount` and `unit` are what the proposal asks, so the pay
     commands refuse any other amount. None when the user picked no offer from this shop."""
     # The offer picked when this conversation was opened: a later search or pick does not change what its proposals are held to.
-    p = state("picks.json").get(conv) or picked_offer()
+    picks = state("picks.json")
+    p = picks[conv] if conv in picks else picked_offer()  # a conversation opened before this file existed
     if not p or p.get("address") != shop:
         return None
     o = p["offer"]
@@ -405,6 +406,8 @@ def parse(m):
         out["dropped"] = sorted(k if k in FIELDS else "(other)" for k in dropped)
     if kind == "request" and URNISH.match(sender):
         peers = state("peers.json"); peers[conv] = sender; save_state("peers.json", peers)
+    if kind == "proposal" and out["you_are"] == "buyer":
+        block_payment(conv)  # until this proposal is saved and checked, the last one's pass does not count
     saved, refused = save_files(conv, kind, c.get("files", []), out["you_are"] == "buyer")
     invoice = out["constraints"].pop("invoice", None)
     if invoice is not None:
@@ -447,6 +450,15 @@ def parse(m):
     if refused:
         out["files_refused"] = refused
     return out
+
+
+def block_payment(conv):
+    """Hold a conversation that has an offer check: the pay commands refuse until it is written again."""
+    path = os.path.join(DEALS, conv, "offer-check.json")
+    if os.path.exists(path):
+        with open(path + ".tmp", "w") as f:
+            json.dump({"history": "claimed"}, f)
+        os.replace(path + ".tmp", path)
 
 
 def attachments(kind, rest):
@@ -523,9 +535,9 @@ def main(argv):
         with open(os.path.join(STATE, "buying.json"), "w") as f:
             json.dump(b, f)
         p = picked_offer()
-        if p and p.get("address") == a:
-            picks = state("picks.json"); picks[conv] = p
-            save_state("picks.json", picks)
+        picks = state("picks.json")
+        picks[conv] = p if p and p.get("address") == a else None  # None: bought by address, with nothing picked
+        save_state("picks.json", picks)
         mark_spent()
         print(json.dumps({"conversation": conv, "to": a}))
     elif cmd == "reply" and len(argv) >= 5:

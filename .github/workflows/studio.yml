@@ -15,6 +15,7 @@ on:
       - agent/bin/lightning
       - agent/fixtures/admission/**
       - lib/trade.sh
+      - lib/nanda.sh
       - bin/devcon8
       - agent/recipes/**
       - versions.lock
