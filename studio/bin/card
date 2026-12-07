@@ -79,15 +79,17 @@ page() { # BUNDLE HTML
     || die "the page was drawn without the History card module (the generic page is not a card)"
 }
 
-# The counts are on this page only; the line sits outside the page's own render container.
+# The counts are on this page only; the line sits at the top, outside the page's own render container.
 note_no_counts() { # HTML
   python3 -I - "$1" <<'PY'
 import re, sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-line = "<p>This page shows your deal counts. The staple sent with a proposal carries no deal counts.</p>"
-i = s.rfind("</body>")
-if i < 0:
+line = "<p>These deal counts stay with you: the staple you send with a proposal carries none of them.</p>"
+# The document's own body tag: the first after the head, never one inside a script there.
+b = s.find("<body", max(s.find("</head>"), 0))
+i = s.find(">", b) + 1 if b >= 0 else 0
+if i <= 0:
     sys.exit(1)
 open(p, "w", encoding="utf-8").write(s[:i] + line + s[i:])
 PY
@@ -95,8 +97,8 @@ PY
 
 # What a buyer is told about the staple. Only fixed words: nothing from another agent's file is echoed.
 not_verified() { # REASON
-  echo "History card: NOT VERIFIED: $1. Do not pay on this card."
-  echo "A history_card/2 staple carries no deal counts."
+  echo "History card: NOT VERIFIED: $1. Do not rely on this card."
+  echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
   exit 1
 }
 
@@ -145,6 +147,6 @@ open)
   echo "History card: VERIFIED against the seller's offer."
   echo "Checked: the staple is unchanged, it is signed by the key the offer announces, and its checkpoints are signed by the checkpoint key the offer announces."
   echo "Not checked: that the seller holds these keys (a seller could announce another seller's keys and forward that seller's card), how recent the card is, or any witness receipt."
-  echo "A history_card/2 staple carries no deal counts." ;;
+  echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went." ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

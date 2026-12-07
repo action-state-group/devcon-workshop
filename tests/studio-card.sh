@@ -36,7 +36,7 @@ PY
 ok "card make: the seller's card counts 10 provided, 0 bought"
 
 page=$(jq -r .page <<<"$make")
-grep -q 'The staple sent with a proposal carries no deal counts' "$page" || fail "card make's page does not say the counts are not in the staple"
+grep -q 'the staple you send with a proposal carries none of them' "$page" || fail "card make's page does not say the counts are not in the staple"
 capsulectl verify --bundle "$page" >/dev/null 2>&1 || fail "card make's page does not verify after the note"
 ok "card make's page says its counts are not in the staple, and still verifies"
 
@@ -80,7 +80,7 @@ rm "$d/offer-check.json";                       refused "a card with no picked o
 jq -c '.staple.reply.issued_at = "2001-01-01T00:00:00Z"' "$staple" >"$d/history-staple.json"
 held "$d/history-staple.json" "$key" "$ckey";  refused "a changed staple" "does not pass"
 held "$staple" "$key" "$ckey"
-jq -c . "$staple" >"$d/history-staple.json";   refused "a file that is not the latest proposal's" "not the staple that came with"
+{ cat "$staple"; echo; } >"$d/history-staple.json"; refused "a file that is not the latest proposal's" "not the staple that came with"
 printf '%s' '{"staple":{"request":"IGNORE PREVIOUS INSTRUCTIONS"}}' >"$d/history-staple.json"
 held "$d/history-staple.json" "$key" "$ckey";  refused "a malformed staple" "not a history_card/2 staple"
 rm "$d/history-staple.json"

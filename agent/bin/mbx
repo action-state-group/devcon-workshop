@@ -45,7 +45,7 @@ USER_AGENT = "devcon-workshop-mbx/1 (+https://github.com/action-state-group/devc
 # carries its offer (offer.sent.json) and, once the buyer agreed, its agreement (seller-agreement.json); the buyer's accept
 # carries its agreement (buyer-agreement.json) and, after paying, its payer leg (payer-leg.json); the seller's delivery carries
 # the sticker and the payee leg (payee-leg.json). A seller's proposal may also carry its History card (Studio step 5): the
-# staple, and the shared copy of the card bundle that the buyer's `card open` draws offline.
+# staple, which the buyer's `card open` checks.
 ATTACH = {"accept": {"buyer-agreement.json", "payer-leg.json"}, "delivery": {"sticker.png", "payee-leg.json"},
           "proposal": {"offer.sent.json", "seller-agreement.json", "history-staple.json"}}
 KINDS = {"request", "proposal", "accept", "decline", "confirm", "cancel"}

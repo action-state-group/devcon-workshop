@@ -40,7 +40,7 @@ What it adds:
   alone reads the live profile. `dispute` and `dispute show` look in the live profile first and then in those two.
   Besides those Disputes counts, the Result is the only change step 6 makes to the cards: on the buyer's card it counts
   as stamped by both sides (1 of 10). The headline does not change: both cards still read "0 of 10 ... 10 we couldn't tell". Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
-- `mbx` from this checkout, so a seller's proposal may carry `history-staple.json` and `history-card.bundle`.
+- `mbx` from this checkout, so a seller's proposal may carry `history-staple.json`.
 
 ## Build
 
