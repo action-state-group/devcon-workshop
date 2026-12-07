@@ -435,7 +435,7 @@ class Lightning(unittest.TestCase):
             self.assertEqual(self.commands(), ["create_invoice"] if replaced else [], sent)
             if not replaced:
                 self.assertNotEqual(code, 0)
-                self.assertIn("cancel this deal", err)
+                self.assertIn("cancel it (mbx reply conv_9 cancel", err)
                 self.assertEqual(read_json(path), inv)
         # A late payment of the sent invoice is still recognized.
         self.run_ln("invoice", "conv_8")

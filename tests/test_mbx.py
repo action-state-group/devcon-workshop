@@ -158,7 +158,7 @@ class Mbx(unittest.TestCase):
         self.assertIs(reply(later)[1]["sent"], True, "a send with no answer counts as sent")
         self.assertIn("run 'lightning invoice conv_9' again", reply(soon)[0])
         err, kept = reply({**soon, "sent": True})
-        self.assertIn("cancel this deal", err)
+        self.assertIn("cancel it (mbx reply conv_9 cancel", err)
         self.assertNotIn("run 'lightning invoice", err)
         self.assertEqual(kept, {**soon, "sent": True})
 
