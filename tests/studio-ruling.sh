@@ -14,6 +14,12 @@ mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 S=$HOME/studio/replay
 
 devcon8-studio replay >/dev/null || fail "replay failed"
+mv "$S/seller-price-row" "$work/mark"
+out=$(devcon8-studio replay 2>&1) && fail "a replay from before the seller's price row was reused: $out"
+grep -q 'older replay' <<<"$out" || fail "an older replay is not explained: $out"
+mv "$work/mark" "$S/seller-price-row"
+devcon8-studio replay >/dev/null || fail "a current replay is not reused"
+ok "a replay without the seller's price row asks for a new one"
 deal=$(dispute sale) || fail "dispute sale"
 ok "the price-changed sale is $deal"
 
@@ -29,10 +35,10 @@ if referee rule "$deal" --buyer "$S/buyer" --seller "$work/nowhere" 2>/dev/null;
 ok "a failed run leaves nothing behind"
 r=$(referee rule "$deal" --buyer "$S/buyer" --seller "$S/seller") || fail "referee rule"
 [ "$(jq -r '"\(.value) \(.against)"' <<<"$r")" = "not_met seller" ] || fail "the price changed after acceptance, so the ruling goes against the seller: $r"
-digest=$(XDG_CONFIG_HOME=$S/buyer capsulectl --profile deal deal report --deal "$deal" | jq -r '.report.rows[] | select(.id == "paid_as_agreed") | .ruling.record')
+digest=$(XDG_CONFIG_HOME=$S/buyer capsulectl --profile deal deal report --deal "$deal" | jq -r '.report.rows[] | select(.id == "charged_as_agreed") | .ruling.record')
 b=$(dispute show "$deal" --store "$S/buyer"); s=$(dispute show "$deal" --store "$S/seller")
 [ "$b" = "$s" ] || fail "the two parties' agents would say different things: $b | $s"
-[[ $b == "The referee ruled on the dispute over \"paid as agreed\": found for the buyer. Ruling ${digest:0:12}." ]] || fail "unexpected sentence: $b"
+[[ $b == "The referee ruled on the dispute over \"charged as agreed\": found for the buyer. Ruling ${digest:0:12}." ]] || fail "unexpected sentence: $b"
 ok "both stores say: $b"
 # An agent in the live profile is not told where the replayed sale is: the command finds it.
 [ "$(dispute show "$deal")" = "$b" ] || fail "dispute show with no --store does not find the replayed sale: $(dispute show "$deal" 2>&1)"
@@ -52,10 +58,22 @@ import json, sys
 b = json.load(open(sys.argv[1])); d = b["disclosures"][b["root"]]["agent_input"]["disputes"]
 raised, received = d["raised"]["of"], d["received"]["of"]
 want = (1, 0) if sys.argv[2] == "buyer" else (0, 1)
-sys.exit(0 if (raised, received) == want else 1)
+# The ruling is on the seller's own row: the deal counts as not met on the seller's card only, never on the winner's.
+def counts(x):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k == "did_not_hold":
+                yield v if isinstance(v, int) else v.get("of", v.get("count", 0))
+            yield from counts(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from counts(v)
+missed = list(counts(b["disclosures"][b["root"]]["agent_input"]))
+print("did_not_hold:", missed, file=sys.stderr)
+sys.exit(0 if (raised, received) == want and missed and (sum(missed) > 0) == (sys.argv[2] == "seller") else 1)
 PY
 done
-ok "the buyer's card counts 1 raised and the seller's 1 received"
+ok "the buyer's card counts 1 raised and nothing not met; the seller's 1 received and 1 not met"
 
 # The other way: a sale whose payment matched its row is ruled for the seller, in both stores.
 other=$(XDG_CONFIG_HOME=$S/buyer capsulectl --profile deal deal list --json | jq -r --arg d "$deal" '[.[] | select(.kind == "deal" and .deal_id != $d) | .deal_id][0]')
@@ -68,8 +86,8 @@ b=$(dispute show "$other" --store "$S/buyer"); s=$(dispute show "$other" --store
 [[ $b == *"found for the seller."* ]] || fail "both stores should say found for the seller: $b | $s"
 ok "a matching payment: $b"
 
-# The referee rules on the payment row only.
+# The referee rules on the price-charged row only.
 third=$(XDG_CONFIG_HOME=$S/buyer capsulectl --profile deal deal list --json | jq -r --arg a "$deal" --arg b "$other" '[.[] | select(.kind == "deal" and .deal_id != $a and .deal_id != $b) | .deal_id][0]')
 dispute "$third" --row delivered --words "it came late" >/dev/null || fail "dispute ($third)"
-if referee rule "$third" --buyer "$S/buyer" --seller "$S/seller" 2>/dev/null; then fail "the referee ruled on a row other than the payment"; fi
+if referee rule "$third" --buyer "$S/buyer" --seller "$S/seller" 2>/dev/null; then fail "the referee ruled on a row other than the price charged"; fi
 ok "a dispute over another row is not ruled on"

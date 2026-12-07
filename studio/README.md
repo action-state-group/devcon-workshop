@@ -23,7 +23,7 @@ What it adds:
   are about five minutes apart, so run `card make` once early (it declares the holder), and use `--fresh` at step 5 so
   the live deal is counted (it waits up to seven minutes for a new checkpoint and says so).
 - `dispute DEAL --words TEXT` and `dispute show DEAL`, and `referee rule DEAL --buyer HOME --seller HOME` (demo
-  step 6). The buyer's agent seals a dispute on a deal's payment row (`paid_as_agreed`) and writes the dispute file
+  step 6). The buyer's agent seals a dispute on the seller's price row (`charged_as_agreed`) and writes the dispute file
   to send; its words stay in a file on that device. A live purchase names no referee, so it cannot be disputed yet ([#126](https://github.com/action-state-group/devcon-workshop/issues/126));
   the dispute and ruling run on the replayed sale. The fixed referee, the adjudicator the replay's offers name (its
   own store, `~/studio/replay/referee`), has the seller take the dispute, reads each party's adjudicator copy of its
@@ -39,7 +39,7 @@ What it adds:
   `XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer` (and `seller` for the seller's), because `card make`
   alone reads the live profile. `dispute` and `dispute show` look in the live profile first and then in those two.
   Besides those Disputes counts, the Result is the only change step 6 makes to the cards: on the buyer's card it counts
-  as stamped by both sides (1 of 10). The headline does not change: both cards still read "0 of 10 ... 10 we couldn't tell". Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
+  as stamped by both sides (1 of 10). The headline does not change: the buyer's card still reads "0 of 10 ... 10 we couldn't tell", and the seller's reads 1 that didn't and 9 we couldn't tell. Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
 - `mbx` from this checkout, so a seller's proposal may carry `history-staple.json`.
 
 ## Build
@@ -216,7 +216,7 @@ Everything runs in the seller container, because the replay stores are there. Do
 
    `dispute sale` prints the id of the price-changed sale (the ids differ on every replay). Ask each goose
    `What became of the dispute?` Before the referee runs, both answer "Nothing is ruled on <deal> yet"; afterwards both
-   answer `The referee ruled on the dispute over "paid as agreed": found for the buyer. Ruling ….` A second
+   answer `The referee ruled on the dispute over "charged as agreed": found for the buyer. Ruling ….` A second
    `referee rule` on the same deal seals nothing new and prints the same ruling.
 
 3. Make the cards from the replay stores (plain `card make` reads the live profile):
@@ -227,8 +227,8 @@ Everything runs in the seller container, because the replay stores are there. Do
    The buyer's card shows 1 dispute raised, ended for them, and stamped by both sides 1 of 10. The seller's shows
    1 received, ended against them.
 
-Say two things when recording: both cards still read "10 we couldn't tell", with the dispute under Disputes, so do not say
-the disputed sale's entry reads from a Result; and `card open` checks the card against the keys the seller announced, not that the seller holds them.
+Say two things when recording: the buyer's card reads "10 we couldn't tell" and the seller's "1 didn't, 9 we couldn't
+tell", with the dispute under Disputes on both; and `card open` checks the card against the keys the seller announced, not that the seller holds them.
 
 ### Known problems
 

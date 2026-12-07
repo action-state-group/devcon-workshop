@@ -9,7 +9,7 @@
 # the row and the buyer's words, which stay on this device). Nothing is decided: a ruling follows from `referee rule`.
 #   --store HOME  the XDG config home of the deal profile to use, when it is not found without (this shell's own,
 #                 then the replayed sales under ~/studio/replay)
-#   --row ROW     the row disputed (default paid_as_agreed, the sticker demo's price row)
+#   --row ROW     the row disputed (default charged_as_agreed, the seller's row of the sticker demo: the price charged)
 #   --words TEXT  what the buyer says was wrong, in their own words (kept in a file on this device, never shared)
 # The profile is `deal`, as in `devcon8 trade`.
 set -euo pipefail
@@ -20,18 +20,18 @@ D=/opt/devcon8
 if [ "${1:-}" = sale ]; then
   S=$HOME/studio/replay/seller
   [ -d "$S" ] || die "no replayed sales: leave this session, run devcon8-studio replay, then start again"
-  # The sale to dispute is the replay's trade 7, the one whose paid_as_agreed row the two sides read differently: the id the replay
+  # The sale to dispute is the replay's trade 7, the one whose charged_as_agreed row the two sides read differently: the id the replay
   # printed when it seeded (a later ruled sale is never taken for it).
   d=$(cat "$HOME/studio/replay/disputable" 2>/dev/null || true)
   [[ $d =~ ^deal-[0-9a-f]{16}$ ]] && { echo "$d"; exit 0; }
-  die "no sale whose payment the two sides read differently in the replayed sales"
+  die "no sale whose price charged the two sides read differently in the replayed sales"
 fi
 show=0; [ "${1:-}" != show ] || { show=1; shift; }
 deal=${1:-}
 if [ -z "$deal" ] || [ "${deal#-}" != "$deal" ]; then die "usage: dispute DEAL [--store HOME] [--row ROW] --words TEXT"; fi
 shift
 [[ $deal =~ ^deal-[0-9a-f]{16}$ ]] || die "DEAL is a deal id (deal-…)"
-row=paid_as_agreed words="" store=""
+row=charged_as_agreed words="" store=""
 if [ "$show" = 1 ]; then
   while [ $# -gt 0 ]; do
     case $1 in --store) store=${2:?--store needs a value}; shift 2 ;; *) die "unknown argument $1" ;; esac

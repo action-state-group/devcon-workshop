@@ -8,11 +8,12 @@
 #   --referee HOME       the referee's XDG config home (default ~/studio/replay/referee, made by devcon8-studio replay)
 #   --dispute FILE       the dispute file to send (default ~/studio/disputes/DEAL.dispute.json, written by `dispute`)
 #   --name NAME          the name the parties' copies are made out to (default "Studio referee", the name the replay uses)
-# The rule, fixed: the dispute is about the payment row (paid_as_agreed). If the buyer's own check of its payment
-# against that row failed (the price paid was not the price offered), the row was not met and the ruling goes
-# against the seller, for the buyer; if the check passed, it was met and the ruling is for the seller. Any other
-# row, or a deal whose dispute the referee cannot read, is refused and nothing is sealed. Final at once: no window, no
-# bond, no response. Everything is written under ~/studio/rulings/DEAL.
+# The rule, fixed: the dispute is about the seller's row charged_as_agreed. The evidence is the buyer's own check of its
+# payment against its row paid_as_agreed: if that check failed (the price paid was not the price offered), the seller's
+# row was not met and the ruling goes against the seller, for the buyer; if it passed, the row was met and the ruling is
+# for the seller. A row is only ever ruled against the side that owes it. Any other row, or a deal whose dispute the
+# referee cannot read, is refused and nothing is sealed. Final at once: no window, no bond, no response. Everything is
+# written under ~/studio/rulings/DEAL.
 set -euo pipefail
 die() { echo "referee: $*" >&2; exit 1; }
 [ "${1:-}" = rule ] || { sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -34,7 +35,8 @@ if [ -z "$buyer" ] || [ -z "$seller" ]; then die "--buyer and --seller are each 
 [ "$buyer" != "$seller" ] || die "the buyer and the seller are different stores"
 [ -d "$referee" ] || die "no referee store at $referee: run devcon8-studio replay first, or name it with --referee"
 [ -s "$dispute" ] || die "no dispute at $dispute: the buyer's agent disputes first (\`dispute $deal --words ...\`)"
-row=paid_as_agreed
+row=charged_as_agreed
+evidence=paid_as_agreed
 D=/opt/devcon8
 [ ! -x "$D/bin/capsulectl-deal" ] || capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
 out=$HOME/studio/rulings/$deal
@@ -54,23 +56,23 @@ mkdir -p "$out"
 trap '[ -s "$out/ruling.json" ] || rm -rf "$out"' EXIT
 side() { local home=$1; shift; XDG_CONFIG_HOME=$home capsulectl --profile deal deal "$@"; }
 
-# The fixed rule, read from the buyer's own record of its check on the row.
+# The fixed rule, read from the buyer's own record of its check on its payment row.
 fixed_rule() {
-  case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .check') in
+  case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$evidence" '.report.rows[] | select(.id == $r) | .check') in
   failed) value=not_met against=seller ;;
   passed) value=met against=none ;;
-  *) die "the buyer's check on $row neither failed nor passed, so there is nothing to rule on" ;;
+  *) die "the buyer's check on $evidence neither failed nor passed, so there is nothing to rule on" ;;
   esac
 }
 
-# The dispute must be about the payment row, and both stores must hold the deal: nothing is sealed before these pass.
+# The dispute must be about the price-charged row, and both stores must hold the deal: nothing is sealed before these pass.
 # The dispute that is sent is the one `dispute` wrote for this deal: a file of another deal is refused before anything is written.
 if [ -s "$HOME/studio/disputes/$deal.json" ]; then
   [ "$(jq -r '.dispute_file // empty' "$HOME/studio/disputes/$deal.json")" = "$dispute" ] \
     || die "$dispute is not the dispute written for $deal (see $HOME/studio/disputes/$deal.json)"
 fi
 disputed_row=$(jq -r '.row // empty' "$HOME/studio/disputes/$deal.json" 2>/dev/null || true)
-[ -z "$disputed_row" ] || [ "$disputed_row" = "$row" ] || die "this referee rules on the payment row only ($row), not $disputed_row"
+[ -z "$disputed_row" ] || [ "$disputed_row" = "$row" ] || die "this referee rules on the price-charged row only ($row), not $disputed_row"
 for who in buyer seller; do
   home=$buyer; [ "$who" = seller ] && home=$seller
   side "$home" list --json 2>/dev/null | jq -e --arg d "$deal" 'any(.[]; .deal_id == $d)' >/dev/null || die "the $who's store ($home) does not hold $deal"
@@ -79,15 +81,15 @@ done
 # The dispute file itself is read before the seller keeps it: it must be about this deal.
 [ "$(jq -r '[.. | objects | select(has("deal_id")) | .deal_id] | unique | join(",")' "$dispute" 2>/dev/null)" = "$deal" ] \
   || die "$dispute is not a dispute of $deal"
-# ... and about the payment row, read from the file that is sent, not from a side note.
+# ... and about that row, read from the file that is sent, not from a side note.
 [ "$(jq -r '[.. | objects | select(has("row")) | .row] | unique | join(",")' "$dispute" 2>/dev/null)" = "$row" ] \
-  || die "$dispute is not a dispute over the payment row ($row): this referee rules on that row only"
+  || die "$dispute is not a dispute over the price-charged row ($row): this referee rules on that row only"
 if [ "$resume" = 0 ]; then
   # 1. The seller takes the dispute; each side checkpoints, so its report reads at once.
   side "$seller" receive "$dispute" >/dev/null || die "the seller's store did not take the dispute"
   for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
 
-  # 2. The fixed rule, read from the buyer's own record of its check on the row; then the copy each side writes for the referee.
+  # 2. The fixed rule, read from the buyer's own record of its payment check; then the copy each side writes for the referee.
   fixed_rule
   for who in buyer seller; do
     home=$buyer; [ "$who" = seller ] && home=$seller
