@@ -39,7 +39,7 @@ What it adds:
   `XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer` (and `seller` for the seller's), because `card make`
   alone reads the live profile. `dispute` and `dispute show` look in the live profile first and then in those two.
   Besides those Disputes counts, the Result is the only change step 6 makes to the cards: on the buyer's card it counts
-  as stamped by both sides (1 of 10). The headline does not change: the buyer's card still reads "0 of 10 ... 10 we couldn't tell", and the seller's reads 1 that didn't and 9 we couldn't tell. Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
+  as stamped by both sides (1 of 10). After the ruling the buyer's card still reads "0 of 10 ... 10 we couldn't tell"; the seller's reads "1 didn't. 9 we couldn't tell." Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
 - `mbx` from this checkout, so a seller's proposal may carry `history-staple.json`.
 
 ## Build
