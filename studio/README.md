@@ -146,7 +146,7 @@ To show the ten sales (each sale also has a second `sale-…` row, which this fi
 
     XDG_CONFIG_HOME=~/studio/replay/seller capsulectl --profile deal deal list --json | jq -r 'map(select(.kind=="deal"))|sort_by(.opened_at)[]|.summary.text'
 
-Expect ten lines, Buyer 1 to Buyer 10, all `completed`.
+Expect ten lines, each `fox sticker · counterparty: no name recorded (key only) · $… in the offer · open`.
 
 The buyer, in a second Mac terminal. Make the folder first, as yourself, or Docker creates it owned by root:
 
@@ -217,7 +217,7 @@ Everything runs in the seller container, because the replay stores are there. Do
    `dispute sale` prints the id of the price-changed sale (the ids differ on every replay). Ask each goose
    `What became of the dispute?` Before the referee runs, both answer "Nothing is ruled on <deal> yet"; afterwards both
    answer `The referee ruled on the dispute over "paid as agreed": found for the buyer. Ruling ….` A second
-   `referee rule` on the same deal is refused: `a deal is ruled on once`.
+   `referee rule` on the same deal seals nothing new and prints the same ruling.
 
 3. Make the cards from the replay stores (plain `card make` reads the live profile):
 
