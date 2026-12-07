@@ -453,9 +453,10 @@ class Lightning(unittest.TestCase):
         code, out, err = self.run_ln("receive", "conv_8", HASH)
         self.assertEqual((code, json.loads(out or "{}")), (0, {"received": False, "status": "unpaid"}), err)
         # An empty answer is a failed lookup, never "unpaid".
-        Wallet.script["payment_by_id"] = lambda q: (200, {})
-        code, out, _ = self.run_ln("receive", "conv_8", HASH)
-        self.assertEqual((code, out), (1, ""))
+        for answer in ({}, {"hash": HASH}):
+            Wallet.script["payment_by_id"] = lambda q: (200, answer)
+            code, out, _ = self.run_ln("receive", "conv_8", HASH)
+            self.assertEqual((code, out), (1, ""), answer)
 
     def test_inspect_says_whether_a_payment_left(self):
         self.saved_invoice()

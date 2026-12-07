@@ -292,7 +292,7 @@ def wallet(command, timeout=30, refused_ok=False):
                 return None
             die(f"the wallet refused the payment lookup: {e}")
         # Only the 404 above means "no such payment": any other answer without this payment is a failed lookup.
-        if not (isinstance(r, dict) and r.get("hash") == command["hash"]):
+        if not (isinstance(r, dict) and r.get("hash") == command["hash"] and r.get("direction") in ("inbound", "outbound")):
             die("the wallet's payment lookup answered without that payment; nothing is known about it, run this again")
         return _tx(r)
     die(f"unknown wallet operation {name}", 2)
