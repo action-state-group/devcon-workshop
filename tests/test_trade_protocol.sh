@@ -25,8 +25,12 @@ conv=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_
 req=$(as seller wait 5); [ "$(jq -r '.kind+" "+.constraints.deal_key' <<<"$req")" = "request $KEY" ] || fail "seller got no request with the buyer's deal key: $req"
 echo '{"agent_input":{"body":{"role":"seller"}}}' > "$T/offer.sent.json"
 CONS="\"deal_id\":\"deal-1\",\"offer_digest\":\"$(printf a%.0s {1..64})\",\"terms\":$TERMS,\"content_digest\":\"$DIGEST\",\"price_cents\":50"
-prop=$(as seller reply "$conv" proposal "Fox sticker, 50 cents." "{$CONS}" --attach "$T/offer.sent.json" | jq -r .message_id)
-got=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.you_are+" "+.constraints.content_digest+" "+(.files|map(split("/")|last)|join(","))' <<<"$got")" = "proposal buyer $DIGEST offer.sent.json" ] || fail "buyer's view of the proposal: $got"
+# a History staple over 64 KiB goes with the offer: the whole request still fits the gateway's limit
+python3 -I -c 'import hashlib,json,sys; json.dump({"staple":[hashlib.sha256(b"%d"%i).hexdigest()*20 for i in range(60)]}, open(sys.argv[1],"w"))' "$T/history-staple.json"
+[ "$(wc -c <"$T/history-staple.json")" -gt 65536 ] || fail "the test staple is too small to matter"
+prop=$(as seller reply "$conv" proposal "Fox sticker, 50 cents." "{$CONS}" --attach "$T/offer.sent.json" --attach "$T/history-staple.json" | jq -r .message_id)
+got=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.you_are+" "+.constraints.content_digest+" "+(.files|map(split("/")|last)|join(","))' <<<"$got")" = "proposal buyer $DIGEST offer.sent.json,history-staple.json" ] || fail "buyer's view of the proposal: $got"
+cmp -s "$T/history-staple.json" "$(jq -r '.files[1]' <<<"$got")" || fail "the staple did not arrive unchanged"
 # the buyer agrees first (the offer's recipient), the seller answers with its agreement in a proposal of its own
 echo '{"agreement":"buyer"}' > "$T/buyer-agreement.json"
 as buyer reply "$conv" accept "Agreed." "{\"proposalId\":\"$prop\",\"deal_id\":\"deal-1\",\"paid\":false}" --attach "$T/buyer-agreement.json" >/dev/null
