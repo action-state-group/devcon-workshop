@@ -7,8 +7,9 @@
 STUDIO_BASE=ghcr.io/action-state-group/devcon-workshop@sha256:c05520c633a04e03471de0fce6d995cc717b76d4829c38cf6dae2043872976a9
 
 # The Terms Pack Studio scripts and the terms-pack-author skill: evidencebook-skills at a commit.
+# The head of evidencebook-skills PR 978 (the x-deal-v1 offer checker) until it merges; then its merge commit.
 STUDIO_SKILLS_REPO=https://github.com/action-state-group/evidencebook-skills
-STUDIO_SKILLS_COMMIT=14c540d41d1a7de5b3803a9d87c1d86257e13a58
+STUDIO_SKILLS_COMMIT=b0847e050951c8f8123ed88f1108a5814c774b80
 # Path of the `terms <verb>` entry point inside that checkout.
 STUDIO_TERMS_ENTRY=scripts/studio/terms
 
