@@ -547,13 +547,14 @@ A receipt takes only a `deal-...` id; `deal report` refuses a `sale-...` id.
 
 **3. One receipt, by id.** A deal made by this version is an x-deal-v1 deal. Its receipt is the report's JSON: one row per thing owed,
 with what was owed, what was paid and whether the pay check passed. There is no rendered page for x-deal-v1 deals yet (`deal report --html`
-refuses them; it still works on a deal made by an older image). From your Mac terminal, save it and read it:
+refuses them; it still works on a deal made by an older image). A report reads a checkpoint: right after a trade it can say none exists yet, and `capsulectl --profile deal deal tick` then a minute's wait
+makes one. From your Mac terminal, read it:
 
-    docker exec devcon8 bash -lc 'capsulectl --profile deal deal report --deal <deal id>' > receipt.json && jq .report receipt.json
+    docker exec devcon8 bash -lc 'capsulectl --profile deal deal report --deal <deal id> | jq .report'
 
 **4. The latest deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal`):
 
-    docker exec devcon8 bash -lc 'id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id"); capsulectl --profile deal deal report --deal "$id"' > receipt.json && jq .report receipt.json
+    docker exec devcon8 bash -lc 'id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id"); capsulectl --profile deal deal report --deal "$id" | jq .report'
 
 The deals themselves are in `~/.local/share/capsule-deal` and the files in `~/deals/` inside each container (the buyer's `sticker.png` is there).
 

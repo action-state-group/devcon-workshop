@@ -6,6 +6,7 @@
 # in flight on your passing pay check (`deal settle --sent`), "pays" on Base Sepolia, a test network, and seals your payer leg
 # (`deal settle --status settled`): ~/deals/<conversation>/outgoing/payer-leg.json. Attach it to your accept:
 #   mbx reply <conversation> accept "<text>" '<constraints>' --attach <payer-leg>
+# <content-digest> is checked for its form only: an x-deal-v1 payment record has no field to seal it in.
 # Run it only after your user said yes to the payment and the pay check passed or its approval proceeded.
 set -euo pipefail
 ref() { printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1 | sed 'y/0123456789/abcdefabcd/')"; }

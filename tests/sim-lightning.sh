@@ -78,6 +78,20 @@ jq -e '[.differences[].rule] | index("irreversible_rail")' pay.check.json >/dev/
 jq -r .approval_text pay.check.json > card.txt
 cid=$(jq -r .check_id pay.check.json)
 deal note --deal "$id" --kind approval --check "$cid" --choice proceed --said "yes, pay" --shown-card card.txt >/dev/null
+# A check approved for another invoice's hash does not release this invoice: the deal refuses and nothing reaches the wallet.
+H2=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$(printf '8f%.0s' $(seq 32))")
+jq --arg h "$H2" '.payment_ref = $h' check-pay.json > check-other.json
+deal check --deal "$id" --input check-other.json > other.check.json
+jq -r .approval_text other.check.json > card2.txt; cid2=$(jq -r .check_id other.check.json)
+deal note --deal "$id" --kind approval --check "$cid2" --choice proceed --said "yes, pay" --shown-card card2.txt >/dev/null
+sends=$(grep -Evc "inspect|health" "$T/wallet.log" || true)
+if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid2" >/dev/null 2>&1; then fail "a payment left on a check approved for another invoice"; fi
+[ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called for a check approved for another invoice"
+# A reservation of this invoice that is in flight is not taken over, and a refused second call does not release it.
+jq -n --arg h "$HASH" --argjson now "$(( $(date +%s) * 1000 ))" '{($h): {conversation: "conv-ln", status: "reserved", reserved_msat: 500000, spent_msat: 0, at: "2026-01-01T00:00:00Z", at_ms: $now, owner: "first-call"}}' > "$HOME/.devcon8/lightning-spent.json"
+if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" >/dev/null 2>&1; then fail "a second call paid an invoice already in flight"; fi
+[ "$(jq -r --arg h "$HASH" '.[$h].owner' "$HOME/.devcon8/lightning-spent.json")" = first-call ] || fail "a refused second call released the first call's reservation"
+rm -f "$HOME/.devcon8/lightning-spent.json"
 # A payment cannot leave on a check that does not exist: nothing reaches the wallet.
 if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$(printf 'ab%.0s' $(seq 32))" >/dev/null 2>&1; then fail "a Lightning payment left on a check that does not exist"; fi
 "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" > pay.out 2> pay.err

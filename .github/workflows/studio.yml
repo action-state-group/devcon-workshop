@@ -30,7 +30,7 @@ permissions:
 jobs:
   unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck, the generated recipe, and the recipe render on the pinned base
@@ -38,9 +38,11 @@ jobs:
 
   # The layer itself, on the pinned base: build it, check its contents, then run demo steps 1-6 without a
   # model against a replay of ten sticker trades. Built locally in the job; nothing is pushed.
+  # The card tests wait for a real checkpoint (about five minutes each, up to seven), so the limit is set above the sum,
+  # not at the length of a pull request job: a slow run is flagged (bin/asg-gate), never killed for its length.
   layer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: build the layer and run demo steps 1-6 in it

@@ -62,3 +62,12 @@ for v in "$(verdict $((2 * g)) $((1 * g)))" "$(verdict $((16 * g)) $((50 * g)))"
   grep -q "sticker trade" <<<"$v" || fail "verdict does not name the sticker trade: $v"
 done
 ok "doctor: verdict at the 7 GiB memory and 3 GiB disk thresholds, all four combinations"
+# A container limit below the machine's memory is the one measured; "max" (no limit) leaves the machine's memory.
+printf '%s\n' 2147483648 > "$T/cg-limit"; printf 'max\n' > "$T/cg-max"
+# shellcheck disable=SC2031 # root is set once at the top; the subshells only read it
+memlim() { (D=$root HOME=$T/home; . "$root/lib/common.sh"; DEVCON8_CGROUP_MEM=$1 mem_kb_limited); }
+limited=$(memlim "$T/cg-limit")
+[ "$limited" = 2097152 ] || fail "doctor: a 2 GiB container limit measured $limited KiB"
+unlimited=$(memlim "$T/cg-max")
+[ "$unlimited" = "$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null)" ] || [ ! -r /proc/meminfo ] || fail "doctor: no container limit changed the memory measured"
+ok "doctor: the container's own memory limit is measured, not only /proc/meminfo"

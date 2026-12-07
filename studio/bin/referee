@@ -41,14 +41,16 @@ out=$HOME/studio/rulings/$deal
 # A ruling is sealed once. A run that stopped after sealing it (a party's store did not take it) is finished by running the command again:
 # it keeps the sealed ruling and only gives it to the parties who do not hold it yet.
 resume=0
-if [ -e "$out" ]; then
-  [ -s "$out/result.json" ] || die "$out exists but holds no sealed ruling: move it aside and run again"
+if [ -s "$out/ruling.json" ]; then
+  [ -s "$out/result.json" ] || die "$out holds a sealed ruling but not its result: move it aside and ask for help"
   resume=1
+elif [ -e "$out" ]; then
+  rm -rf "$out" # an earlier run stopped before the ruling was sealed: nothing in it counts
 fi
 mkdir -p "$out"
-# A run that fails before anything is sealed leaves nothing behind, so the corrected command can run again.
-sealed=$resume
-trap '[ "$sealed" = 1 ] || rm -rf "$out"' EXIT
+# A run that fails before the ruling is sealed leaves nothing behind, so the corrected command can run again. The sealed file itself
+# is the mark: a run stopped at any later point keeps it.
+trap '[ -s "$out/ruling.json" ] || rm -rf "$out"' EXIT
 side() { local home=$1; shift; XDG_CONFIG_HOME=$home capsulectl --profile deal deal "$@"; }
 
 # The dispute must be about the payment row, and both stores must hold the deal: nothing is sealed before these pass.
@@ -82,11 +84,11 @@ if [ "$resume" = 0 ]; then
   done
 
   # 3. One ruling, then both parties keep it.
+  jq -nc --arg v "$value" --arg a "$against" '{value:$v, against:$a}' >"$out/result.json"
   ruling=$(side "$referee" ruling --deal "$deal" --row "$row" --value "$value" --against "$against" --final \
     --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
     || die "the referee's store did not take the ruling"
   jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json"
-  sealed=1
 else
   value=$(jq -r .value "$out/result.json") against=$(jq -r .against "$out/result.json")
   ruling=$(jq -c '{ruling:.ruling}' "$out/result.json")

@@ -188,7 +188,7 @@ prompt: |
   send your accept with `{"proposalId": <the proposal's id>, "deal_id": ..., "paid": false}` attaching that file. Note the request
   you sent and the proposal you received (`deal note --kind message`).
   The seller agrees and sends a NEW proposal carrying `seller-agreement.json`: keep it with `dealv1 keep
-  <conversation> ~/deals/<conversation>/seller-agreement.json`, and check it again as above (same PRICE and rail). You pay first{% if pay != "lexe" %}, as x402 does{% endif %}. Call the
+  <conversation> ~/deals/<conversation>/seller-agreement.json`, and check it again as above (same PRICE and rail, and the same `content_digest` and `offer_digest` as the first proposal: if either changed, decline and pay nothing). You pay first{% if pay != "lexe" %}, as x402 does{% endif %}. Call the
   proposal's {% if pay == "lexe" %}`price_msat`{% else %}`price_cents`{% endif %} PRICE: the check{% if pay == "lexe" %} and the payment use it, in msat with currency BTC; `invoice_msat` must equal
   PRICE, or decline (the payment pays the invoice's `invoice_msat`, below){% else %}, the payment and the leg all use it{% endif %}. The final review
   for `pay` is the exact offer, with the shop as payee: `deal check` with {"action": "pay",

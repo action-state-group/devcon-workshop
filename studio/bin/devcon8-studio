@@ -47,6 +47,7 @@ if [ "${1:-}" = replay ]; then
   bash "$D/studio/replay/scripts/studio-replay-v1.sh" seed "$D/studio/replay/testdata/studio/sticker-trades.json" \
     "$home/seller" "$home/buyer" "$home/referee" >"$home/replay.log" || { echo "devcon8-studio: the replay failed (see $home/replay.log); delete $home and run devcon8-studio replay again" >&2; exit 1; }
   tail -n 1 "$home/replay.log" | jq -r .disputable >"$home/disputable"
+  grep -Eq '^deal-[0-9a-f]{16}$' "$home/disputable" || { rm -f "$home/disputable"; echo "devcon8-studio: the replay named no disputed sale (see $home/replay.log)" >&2; exit 1; }
   echo "Ten sample sticker sales are in $home/seller (the buyer's side is in $home/buyer)."
   exit 0
 fi

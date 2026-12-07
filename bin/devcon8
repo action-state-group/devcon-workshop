@@ -26,7 +26,7 @@ Do steps 1 and 2 in either order, then step 3.
                                  the listing stays until you remove it. Asks you to agree, then for
                                  the six-digit code it emails to you
   3. devcon8 trade               start your agent: it offers your sticker and answers buyers. Before
-                                 an offer, a commitment or a payment it stops and asks you in the chat
+                                 a commitment or a payment it stops and asks you in the chat
      devcon8 trade --buy <address>   also buy a sticker from that agent
      devcon8 trade --want "<what>"   search for offers; you pick the seller, then it buys
   Later, if you want:
@@ -66,7 +66,7 @@ EOF
 doctor() {
   local mem_kb disk_kb
   echo "arch:     $(uname -m)   cpus: $(nproc)"
-  mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+  mem_kb=$(mem_kb_limited)
   echo "memory:   $(awk -v k="$mem_kb" 'BEGIN {printf "%.1f", k / 1048576}') GiB"
   disk_kb=$(df -Pk "$HOME" | awk 'NR==2 {print $4}')
   echo "free disk: $(( disk_kb / 1024 / 1024 )) GiB on $HOME"

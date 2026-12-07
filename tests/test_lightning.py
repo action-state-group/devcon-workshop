@@ -125,7 +125,7 @@ class Lightning(unittest.TestCase):
         spent = read_json(ln.SPENT)
         self.assertEqual(spent[HASH]["spent_msat"], 501_000)
         sent, settled = self.capsulectl_calls()
-        self.assertEqual(sent, f"--profile deal deal settle --deal deal-0123456789abcdef --sent --check {CHECK} --payment-ref-type ln.payment_hash")
+        self.assertEqual(sent, f"--profile deal deal settle --deal deal-0123456789abcdef --sent --check {CHECK} --payment-ref-type ln.payment_hash --payment-ref {HASH}")
         self.assertTrue(settled.startswith(f"--profile deal deal settle --deal deal-0123456789abcdef --check {CHECK} --status settled --routing-fee 1000 --out "), settled)
         self.assertTrue(os.path.exists(os.path.join(ln.DEALS, "conv_1", "outgoing", "payer-leg.json")))
         # Neither the preimage nor the invoice is printed or written outside the invoice file itself.

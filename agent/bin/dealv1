@@ -39,6 +39,9 @@ cur() { case ${1:-} in USD|BTC) ;; *) die "currency is USD or BTC" ;; esac; }
 adm_amount() { if [ "$2" = USD ]; then printf '%d.%02d' $(( $1 / 100 )) $(( $1 % 100 )); else printf '%s' "$1"; fi; }
 adm_currency() { if [ "$1" = USD ]; then echo USD; else echo msat; fi; }
 # Run the pack for this counterparty and amount and seal the decision. Only GO (or a LIMIT that holds the deal) goes on.
+# The inputs other than the amount are the WORKSHOP'S FIXED DEMO INPUTS: a workshop has no release attestation, owner signature,
+# card, vouches or history to read for the other side, so a valid attestation, a signed owner and an empty history are stated here,
+# not found out. The sealed decision therefore rests on the amount only; it is a demo's admission, not evidence about the counterparty.
 admit() { # deal-dir deal-id minor currency
   local dir=$1 id=$2 minor=$3 c=$4 out
   jq -n --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg a "$(adm_amount "$minor" "$c")" --arg c "$(adm_currency "$c")" \
@@ -61,10 +64,10 @@ offer_json() { # to role minor currency
 # deal-id of this conversation, written when the offer was made or received.
 deal_id() { jq -r .deal_id "$1/deal.json" 2>/dev/null || die "no deal for this conversation yet"; }
 # Keep a file the other side sent, and only if it belongs to this conversation's deal: a valid record of another deal is refused.
-receive_for() { # deal-id file
-  local res; res=$(deal receive "$2") || return 1
-  [ "$(jq -r '.deal_id // empty' <<<"$res")" = "$1" ] || die "that file belongs to another deal, not this conversation's ($1): nothing was kept for it"
-  printf '%s' "$res"
+receive_for() { # deal-id file: the file is read BEFORE it is kept, so a record of another deal never enters the store
+  [ "$(jq -r '[.. | objects | select(has("deal_id")) | .deal_id] | unique | join(",")' "$2" 2>/dev/null)" = "$1" ] \
+    || die "that file does not belong to this conversation's deal ($1): nothing was kept"
+  deal receive "$2"
 }
 
 cmd=${1:-}; shift || true
@@ -88,7 +91,7 @@ offer)
   jq -n --arg r "$rail" '{type:"purchase", who:{name:"Workshop buyer"}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
   # Written last: a run stopped before here leaves no half-made deal, so the same command can run again.
-  jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/deal.json"
+  jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/.deal.json.new" && mv "$dir/.deal.json.new" "$dir/deal.json"
   jq -nc --arg id "$id" --arg f "$dir/outgoing/offer.sent.json" --arg o "$(jq -r .offer <<<"$res")" '{deal_id:$id, offer:$o, file:$f}' ;;
 agree-seller)
   [ $# = 2 ] || die "usage: dealv1 agree-seller <conversation> <buyer-agreement.json>"
@@ -124,7 +127,7 @@ agree-buyer)
   jq -n --arg s "$shop" --arg r "$rail" '{type:"purchase", who:{name:"Workshop shop", relay_address:$s}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
   deal agree "$offer" --out "$dir/outgoing/buyer-agreement.json" >/dev/null || die "could not agree"
-  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/deal.json"
+  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/.deal.json.new" && mv "$dir/.deal.json.new" "$dir/deal.json"
   jq -nc --arg id "$id" --arg f "$dir/outgoing/buyer-agreement.json" '{deal_id:$id, agreed:true, file:$f}' ;;
 keep)
   [ $# = 2 ] || die "usage: dealv1 keep <conversation> <file>"
@@ -150,8 +153,10 @@ check)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
   jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
   chk=$(deal check --deal "$id" --input "$dir/commit.json")
-  [ "$(jq -r .proceed <<<"$chk")" = true ] || { jq -c . <<<"$chk"; die "the commit check did not pass: do not send the sticker"; }
   jq -c '{check_id}' <<<"$chk" >"$dir/commit-check.json"
+  # A pause is not a pass: nothing is sent until your user approves it and the approval note says proceed (the generic approval
+  # step); `dealv1 deliver` then seals on this same check, and the deal refuses the delivery if the check still does not proceed.
+  [ "$(jq -r .proceed <<<"$chk")" = true ] || { jq -c . <<<"$chk"; die "the commit check did not pass (or is paused for your user): do not send the sticker until it is approved"; }
   jq -nc '{proceed:true}' ;;
 deliver)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")

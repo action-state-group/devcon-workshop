@@ -29,8 +29,10 @@
     `XDG_CONFIG_HOME=~/studio/replay/buyer` in front; `dispute sale` prints the id of the replay's sale whose
     price changed), then run `dispute <deal> --words "<what
     they said was wrong, in their words>"`. It seals the dispute on that deal and decides nothing. Tell
-    your user in one sentence that the dispute is recorded and that a referee rules on it. You do not
-    rule, and you do not say who is right.
+    your user in one sentence that the dispute is recorded and that a referee rules on it, but only for the
+    replay's sale that `dispute sale` printed (its offers name the referee). A deal from a live purchase names no
+    referee: say that the dispute is recorded and that nobody is set to rule on it. You do not rule, and you do not
+    say who is right.
   - The referee is not you and not your user: a fixed node the presenter runs (`referee rule`). When your
     user asks what became of the dispute, run `dispute show <deal>` (no --store: it finds the deal) and say its sentence exactly as it
     prints, whichever side you are on. Until the referee rules, it prints that nothing is ruled yet.

@@ -189,7 +189,7 @@ prompt: |
   send your accept with `{"proposalId": <the proposal's id>, "deal_id": ..., "paid": false}` attaching that file. Note the request
   you sent and the proposal you received (`deal note --kind message`).
   The seller agrees and sends a NEW proposal carrying `seller-agreement.json`: keep it with `dealv1 keep
-  <conversation> ~/deals/<conversation>/seller-agreement.json`, and check it again as above (same PRICE and rail). You pay first{% if pay != "lexe" %}, as x402 does{% endif %}. Call the
+  <conversation> ~/deals/<conversation>/seller-agreement.json`, and check it again as above (same PRICE and rail, and the same `content_digest` and `offer_digest` as the first proposal: if either changed, decline and pay nothing). You pay first{% if pay != "lexe" %}, as x402 does{% endif %}. Call the
   proposal's {% if pay == "lexe" %}`price_msat`{% else %}`price_cents`{% endif %} PRICE: the check{% if pay == "lexe" %} and the payment use it, in msat with currency BTC; `invoice_msat` must equal
   PRICE, or decline (the payment pays the invoice's `invoice_msat`, below){% else %}, the payment and the leg all use it{% endif %}. The final review
   for `pay` is the exact offer, with the shop as payee: `deal check` with {"action": "pay",
@@ -258,8 +258,10 @@ prompt: |
     `XDG_CONFIG_HOME=~/studio/replay/buyer` in front; `dispute sale` prints the id of the replay's sale whose
     price changed), then run `dispute <deal> --words "<what
     they said was wrong, in their words>"`. It seals the dispute on that deal and decides nothing. Tell
-    your user in one sentence that the dispute is recorded and that a referee rules on it. You do not
-    rule, and you do not say who is right.
+    your user in one sentence that the dispute is recorded and that a referee rules on it, but only for the
+    replay's sale that `dispute sale` printed (its offers name the referee). A deal from a live purchase names no
+    referee: say that the dispute is recorded and that nobody is set to rule on it. You do not rule, and you do not
+    say who is right.
   - The referee is not you and not your user: a fixed node the presenter runs (`referee rule`). When your
     user asks what became of the dispute, run `dispute show <deal>` (no --store: it finds the deal) and say its sentence exactly as it
     prints, whichever side you are on. Until the referee rules, it prints that nothing is ruled yet.
