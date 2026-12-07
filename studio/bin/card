@@ -97,9 +97,12 @@ PY
 }
 
 # What a buyer is told about the staple. Only fixed words: nothing from another agent's file is echoed.
+# The last line is for the agent that ran this: telling it in its prompt alone did not make it repeat the result (hand runs).
+relay() { echo "(Agent: before you run anything else, write your user a message with the lines above, word for word.)"; }
 not_verified() { # REASON
   echo "History card: NOT VERIFIED: $1. Do not rely on this card."
   echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
+  relay
   exit 1
 }
 
@@ -151,6 +154,7 @@ open)
   echo "History card: VERIFIED against the seller's offer."
   echo "Checked: the staple is intact, signed by the key the offer announces, and its checkpoints are signed by the checkpoint key the offer announces."
   echo "Not checked: that the seller holds these keys (a seller could announce another seller's keys and forward that seller's card), how recent its latest checkpoint is, or any witness receipt."
-  echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went." ;;
+  echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
+  relay ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

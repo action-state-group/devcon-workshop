@@ -72,6 +72,7 @@ refused() { # WHAT PATTERN: card open fails, says why, and leaves the card unver
   out=$(card open "$d/history-staple.json" 2>&1) && fail "card open accepted $1: $out"
   grep -q "NOT VERIFIED: .*$2" <<<"$out" || fail "card open, $1: $out"
   grep -q 'carries no deal counts' <<<"$out" || fail "card open, $1, does not say there are no counts: $out"
+  [[ ${out##*$'\n'} == "(Agent: "* ]] || fail "card open, $1, does not end by telling the agent to relay it: $out"
   if grep -q 'Traceback\|IGNORE PREVIOUS' <<<"$out"; then fail "card open echoed a traceback or the staple's text: $out"; fi
   [ ! -e "$d/offer-check.json" ] || [ "$(marked)" = claimed ] || fail "$1 marked the card $(marked)"
 }
@@ -81,6 +82,7 @@ out=$(card open "$d/history-staple.json" 2>&1) || fail "card open refused the se
 grep -q "VERIFIED against the seller's offer" <<<"$out" || fail "card open does not say VERIFIED: $out"
 grep -q 'Not checked: that the seller holds these keys' <<<"$out" || fail "card open does not say what is not checked: $out"
 [ "$(marked)" = verified ] || fail "card open did not mark the card verified for the payment tools"
+[[ ${out##*$'\n'} == "(Agent: "* ]] || fail "card open, verified, does not end by telling the agent to relay it: $out"
 [ -z "$(find "$HOME/studio/cards" -name 'from-*')" ] || fail "card open drew a page"
 ok "card open: verified under both announced keys, says what was not checked, draws no page"
 

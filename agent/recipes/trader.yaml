@@ -180,8 +180,9 @@ prompt: |
   that address. First `mbx resolve {{ shop }}` and tell your user whether it is listed; then
   `mbx send {{ shop }} "<a short request for one fox sticker>" '{"deal_key": "<dealv1 key>"}'`. When the proposal arrives (it carries
   `offer.sent.json`):
-  if its files also include `history-staple.json` and `card` is a command here, first run `card open <that file>` and
-  write your user a message that quotes every line it prints (they do not see tool output). Then
+  if its files also include `history-staple.json`, first run `card open <that file>` as a command of its own (if there
+  is no `card` command here, skip this). Your very next output is a message to your user that quotes every line it
+  printed, word for word, and no tool call comes before that message. Then
   check it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`price_cents` at most 50, and a content_digest.{% endif %}{% if pay == "lexe" %} It must show `rail: lightning` (the
   shop's invoice was saved); if it does not, the shop sells only the simulated way: decline, and tell
   your user.{% else %} If it shows `rail: lightning`, the shop wants a real Lightning payment, which
