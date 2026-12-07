@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # referee rule DEAL --buyer HOME --seller HOME [--referee HOME] [--dispute FILE] [--name NAME]
 # The fixed referee of the Terms Pack Studio demo (step 6). Not a person and not a model: it reads each
-# party's adjudicator copy of the disputed deal, seals ONE ruling in its own store (the adjudicator the
+# party's adjudicator copy of the disputed deal and the signed offer (who owes the row), seals ONE ruling in its own store (the adjudicator the
 # sale's offers name), and each party keeps the ruling with `deal receive`.
 #   DEAL      the disputed deal; both stores hold it under this one id
 #   --buyer / --seller   each party's XDG config home (their deal profile is `deal`)
@@ -96,11 +96,16 @@ if [ "$resume" = 0 ]; then
     side "$home" report --deal "$deal" --share adjudicator --to "$name" --bundle "$out/$who-copy.json" >/dev/null \
       || die "the $who's copy for the referee could not be written"
   done
+  # The referee needs the signed offer to know who owes the row. The buyer's own copy of the deal carries it (its copy for
+  # the referee does not); only the offer is taken from it.
+  side "$buyer" report --deal "$deal" --share keep --bundle "$out/buyer-keep.json" >/dev/null || die "the buyer's copy of the offer could not be written"
+  jq -ec '.extensions["x-deal-v1"].book.offer' "$out/buyer-keep.json" >"$out/offer.json" || die "the buyer's copy carries no signed offer"
+  rm -f "$out/buyer-keep.json"
 
   # 3. One ruling, then both parties keep it.
   jq -nc --arg v "$value" --arg a "$against" '{value:$v, against:$a}' >"$out/result.json"
   ruling=$(side "$referee" ruling --deal "$deal" --row "$row" --value "$value" --against "$against" --final \
-    --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
+    --offer "$out/offer.json" --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
     || die "the referee's store did not take the ruling"
   jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json.new" \
     || die "the sealed ruling's result could not be written: run the same command again"

@@ -47,6 +47,8 @@ ok "no --store needed: the same sentence"
 again=$(referee rule "$deal" --buyer "$S/buyer" --seller "$S/seller" 2>/dev/null) || fail "running the referee again failed"
 [ "$(jq -r .ruling <<<"$again")" = "$(jq -r .ruling <<<"$r")" ] || fail "running the referee again sealed another ruling: $again"
 ok "a second run seals no second ruling"
+[ -s "$HOME/studio/rulings/$deal/offer.json" ] || fail "the referee kept no offer beside its ruling"
+[ ! -e "$HOME/studio/rulings/$deal/buyer-keep.json" ] || fail "the referee kept the buyer's own copy of the deal"
 # A dispute file that is not the one `dispute` wrote for this deal is refused.
 if referee rule "$deal" --buyer "$S/buyer" --seller "$S/seller" --dispute "$HOME/not-the-dispute.json" 2>/dev/null; then fail "a dispute file that was not written for this deal was accepted"; fi
 ok "another dispute file is refused"

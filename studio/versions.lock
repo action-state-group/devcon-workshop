@@ -15,6 +15,6 @@ STUDIO_TERMS_ENTRY=scripts/studio/terms
 # The ten-sticker-trade replay the presenter runs once before step 1 (`devcon8-studio replay`):
 # evidencebook's capsulectl/scripts/studio-replay-v1.sh and capsulectl/testdata/studio/ at this commit (evidencebook#1350, the
 # x-deal-v1 replay; it needs capsulectl-deal with `deal tick --now`, v0.1.1 or later). This commit has the
-# seller's row charged_as_agreed, which step 6 disputes (evidencebook#1384).
+# seller's row charged_as_agreed, which step 6 disputes (evidencebook#1384), and rules it with the signed offer (evidencebook#1386).
 STUDIO_DEAL_REPO=https://github.com/action-state-group/evidencebook
-STUDIO_DEAL_COMMIT=656a804c8fbb42bee7710bd0d617f0c3844c5f7e
+STUDIO_DEAL_COMMIT=0b735746120da02da80a2d3a0952a18b9b817970
