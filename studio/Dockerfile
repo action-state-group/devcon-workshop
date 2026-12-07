@@ -3,8 +3,20 @@
 # studio.yaml recipe. Build with studio/build.sh, which reads the pins in studio/versions.lock; the
 # context is the repository root. Nothing here changes the published image or its tags.
 ARG BASE
+# capsulectl and its plugins at the evidencebook commit the root versions.lock pins, over the base image's (built with
+# the base's own Go).
+FROM ${BASE} AS capsulectl
+USER root
+COPY versions.lock /src/versions.lock
+COPY build/capsulectl.sh /src/build/capsulectl.sh
+RUN PATH=/opt/devcon8/go/bin:$PATH GOTOOLCHAIN=local /src/build/capsulectl.sh /out
+
 FROM ${BASE}
 USER root
+RUN rm -rf /opt/devcon8/plugin-assets /opt/devcon8/agent/skills/deal
+COPY --from=capsulectl /out/bin/ /opt/devcon8/bin/
+COPY --from=capsulectl /out/agent/ /opt/devcon8/agent/
+COPY --from=capsulectl /out/plugin-assets/ /opt/devcon8/plugin-assets/
 ARG STUDIO_SKILLS_REPO
 ARG STUDIO_SKILLS_COMMIT
 ARG STUDIO_TERMS_ENTRY

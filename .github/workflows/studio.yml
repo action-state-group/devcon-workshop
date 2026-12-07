@@ -17,6 +17,8 @@ on:
       - lib/trade.sh
       - bin/devcon8
       - agent/recipes/**
+      - versions.lock
+      - build/capsulectl.sh
       - tests/studio-*
       - tests/test_build_recipe.py
       - scripts/check.sh

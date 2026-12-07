@@ -8,7 +8,7 @@ STUDIO_BASE=ghcr.io/action-state-group/devcon-workshop@sha256:c05520c633a04e0347
 
 # The Terms Pack Studio scripts and the terms-pack-author skill: evidencebook-skills at a commit.
 STUDIO_SKILLS_REPO=https://github.com/action-state-group/evidencebook-skills
-STUDIO_SKILLS_COMMIT=584e603adb94a906fc6367ea6c8bf764ba4139ac
+STUDIO_SKILLS_COMMIT=14c540d41d1a7de5b3803a9d87c1d86257e13a58
 # Path of the `terms <verb>` entry point inside that checkout.
 STUDIO_TERMS_ENTRY=scripts/studio/terms
 
@@ -16,4 +16,4 @@ STUDIO_TERMS_ENTRY=scripts/studio/terms
 # evidencebook's capsulectl/scripts/studio-replay-v1.sh and capsulectl/testdata/studio/ at this commit (evidencebook#1350, the
 # x-deal-v1 replay; it needs capsulectl-deal with `deal tick --now`, v0.1.1 or later).
 STUDIO_DEAL_REPO=https://github.com/action-state-group/evidencebook
-STUDIO_DEAL_COMMIT=8bd9226779e3de4c4464c6bd1b6226b3df740a77
+STUDIO_DEAL_COMMIT=4ee3cb8f9028559d0b8d93443d6bb87eb58bac94
