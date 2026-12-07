@@ -182,7 +182,8 @@ prompt: |
   `offer.sent.json`):
   if its files also include `history-staple.json`, first run `card open <that file>` as a command of its own (if there
   is no `card` command here, skip this). If it says VERIFIED, quote every line it printed to your user. If it says
-  NOT VERIFIED, quote every line. If it also says payment is refused, decline and offer to stop or pick another offer.
+  NOT VERIFIED, quote every line. If it also says payment is refused, decline, tell your user why in one
+  line that quotes `Payment is refused for this card.`, and offer to stop or pick another offer.
   Otherwise ask whether to go on with this purchase and END YOUR TURN: your user's answer comes next. On their yes run `card go <conversation> --said "<their words>"`; on their no, decline. Then
   check it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`price_cents` at most 50, and a content_digest.{% endif %}{% if pay == "lexe" %} It must show `rail: lightning` (the
   shop's invoice was saved); if it does not, the shop sells only the simulated way: decline, and tell
