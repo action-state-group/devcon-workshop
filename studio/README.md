@@ -178,7 +178,7 @@ For step 4, then run in the buyer container, with the address the seller's agent
     devcon8-studio --buy <the seller's address>
 
 If either agent stops to ask during this clean sale, read why, then answer `Yes, go ahead.` A clean commit shows no card on the seller's side. To show the rule stopping a sale, tell the seller's goose to commit a
-second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The card names the rule as your terms name it; for example (not seen in a hand-run): `Why I stopped: your rule "Price as offered - the accepted price matched the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
+second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The card names the rule as your terms name it, for example: `Why I stopped: your rule "Price as offered - the accepted price matched the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
 
 **Ctrl-C.** A goose that is waiting on the mailbox (the seller's while it sells, the buyer's after its purchase) needs one
 Ctrl-C before a new request, or the request may go unanswered. To end a run, press Ctrl-C twice at the empty prompt.
@@ -192,7 +192,7 @@ In each container (seller and buyer), press Ctrl-C once and say:
 This waits for the next checkpoint, up to seven minutes (about 5 minutes in the run). Expect the seller's card to count
 11 provided and the buyer's 1 bought. Both read "we couldn't tell", because these deals have no Result.
 
-To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so expect (not seen in a hand-run): `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`.
+To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so `card open` prints: `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`.
 
 To see it verified, publish the seller's offer with the card (`devcon8 nanda offer --history`, after `card staple`), and have the buyer's goose find and pick that offer (`offers find`, then `offers pick`) before it buys. Expect (not seen in a hand-run): `History card: VERIFIED against the seller's offer.`
 

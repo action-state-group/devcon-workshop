@@ -8,7 +8,7 @@
 #                        history_card/2 (the checkpoints of its deal log, no deal counts), for `mbx reply ... proposal ... --attach`
 #   card open history-staple.json
 #                        the buyer's side: checks the staple that came with the latest proposal against the two keys the
-#                        picked offer announced (offer-check.json beside it, written by mbx), and prints, as a `say` line, what was checked and
+#                        picked offer announced (offer-check.json beside it, written by mbx), and prints what was checked and
 #                        what was not. Only then is the card marked verified for the payment tools. The staple's own key is
 #                        never taken for the seller's.
 # The card is as of the newest checkpoint, and checkpoints come every five minutes (give or take one).
@@ -96,12 +96,10 @@ open(p, "w", encoding="utf-8").write(s[:i] + line + s[i:])
 PY
 }
 
-# What a buyer is told about the staple. Only fixed words: nothing from another agent's file is echoed. It is printed the
-# way a deal command speaks (`voice` and `say`), which the agent's deal skill says word for word to its user.
-speak() { printf '%s\n' "$@" | jq -Rsc '{voice:"line", say:rtrimstr("\n")}'; }
+# What a buyer is told about the staple. Only fixed words: nothing from another agent's file is echoed.
 not_verified() { # REASON
-  speak "History card: NOT VERIFIED: $1. Do not rely on this card." \
-    "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
+  echo "History card: NOT VERIFIED: $1. Do not rely on this card."
+  echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
   exit 1
 }
 
@@ -150,9 +148,9 @@ open)
   # Mark it only if the latest proposal is still the one this file came with.
   jq -c --arg s "$sum" 'if .history == "claimed" and .history_sha256 == $s then .history = "verified" else . end' "$chk" >"$chk.tmp" && mv -f "$chk.tmp" "$chk"
   [ "$(field history)" = verified ] || not_verified "the latest proposal's card is not marked as coming from the seller's key"
-  speak "History card: VERIFIED against the seller's offer." \
-    "Checked: the staple is intact, signed by the key the offer announces, and its checkpoints are signed by the checkpoint key the offer announces." \
-    "Not checked: that the seller holds these keys (a seller could announce another seller's keys and forward that seller's card), how recent its latest checkpoint is, or any witness receipt." \
-    "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went." ;;
+  echo "History card: VERIFIED against the seller's offer."
+  echo "Checked: the staple is intact, signed by the key the offer announces, and its checkpoints are signed by the checkpoint key the offer announces."
+  echo "Not checked: that the seller holds these keys (a seller could announce another seller's keys and forward that seller's card), how recent its latest checkpoint is, or any witness receipt."
+  echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went." ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
