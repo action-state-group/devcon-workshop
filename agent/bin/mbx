@@ -494,7 +494,8 @@ def take_invoice(conv):
                 die(f"the saved invoice expires within 10 minutes: run 'lightning invoice {conv}' again, then send", 2)
             die(f"this conversation's invoice was already sent and expires within 10 minutes (or has expired). Do not make another: "
                 f"the buyer keeps only the first. Wait until 2 minutes after it expires, then run 'lightning receive {conv} {saved.get('payment_hash')}'. "
-                f"If it was paid, carry on with this deal; if not, cancel it (mbx reply {conv} cancel <text>). The buyer can then start a new purchase", 2)
+                f"If it prints received true, carry on with this deal; if received false, cancel it (mbx reply {conv} cancel <text>) and "
+                f"the buyer can start a new purchase; if it exits 3, the payment is not settled yet: run it again", 2)
         fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump({**saved, "sent": True}, f, indent=1)
@@ -593,6 +594,8 @@ def main(argv):
         if kind == "proposal" and announces_card() and not CARD_FILES <= {f["name"] for f in files}:
             die("your published offer announces a History card, so a proposal must carry it: make it with 'card staple' and "
                 "attach history-staple.json (or 'devcon8 nanda offer --remove' to stop announcing it)", 2)
+        if "invoice" in constraints:
+            die("an invoice goes only with --invoice, never in the constraints", 2)
         if invoice:
             if kind != "proposal":
                 die("only a proposal carries an invoice", 2)

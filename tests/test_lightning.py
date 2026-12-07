@@ -446,6 +446,12 @@ class Lightning(unittest.TestCase):
         self.run_ln("invoice", "conv_8")
         code, _, err = self.run_ln("receive", "conv_8", HASH)
         self.assertEqual(code, 0, err)
+        # Well past expiry with no record of a payment, receive says so instead of waiting for ever.
+        with open(other, "w") as f:
+            json.dump({**late, "expires_at_ms": int(time.time() * 1000) - 200_000}, f)
+        Wallet.script["payment_by_id"] = lambda q: (404, {"error": "Payment not found"})
+        code, out, err = self.run_ln("receive", "conv_8", HASH)
+        self.assertEqual((code, json.loads(out or "{}")), (0, {"received": False, "status": "unpaid"}), err)
 
     def test_inspect_says_whether_a_payment_left(self):
         self.saved_invoice()
@@ -549,30 +555,3 @@ class Lightning(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-pay_invoice
-pay_invoice
-pay_invoice
-create_invoice
-payment_by_id
-pay_invoice
-payment_by_id
-pay_invoice
-payment_by_id
-pay_invoice
-create_invoice
-pay_invoice
-create_invoice
-create_invoice
-create_invoice
-create_invoice
-create_invoice
-payment_by_id
-pay_invoice
-pay_invoice
-create_invoice
-payment_by_id
-payment_by_id
-pay_invoice
-pay_invoice
-pay_invoice
-payment_by_id

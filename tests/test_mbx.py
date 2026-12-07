@@ -161,6 +161,9 @@ class Mbx(unittest.TestCase):
         self.assertIn("cancel it (mbx reply conv_9 cancel", err)
         self.assertNotIn("run 'lightning invoice", err)
         self.assertEqual(kept, {**soon, "sent": True})
+        mbx.call = lambda *a, **k: self.fail("an invoice in the constraints was sent")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            mbx.main(["mbx", "reply", "conv_9", "proposal", "offer", json.dumps({"invoice": invoice})])
 
     def test_a_damaged_invoice_file_does_not_block_the_next_invoice(self):
         invoice = "lnbc5u1p" + ("qpzry9x8gf2tvdw0s3jn54khce6mua7l" * 8)[:240]

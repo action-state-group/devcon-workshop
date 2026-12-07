@@ -637,8 +637,9 @@ What happens:
   pulled back: you see the card, with the sats the shop's invoice asks, and answer it. Then the
   `lightning` tool pays that invoice, and refuses it before anything is sent if it is over your caps,
   expired, or for other sats than you said yes to. Only the first invoice a shop sends is kept.
-  If it is about to expire unpaid, the shop waits until it has expired, then cancels the deal, and your
-  agent buys again only if you say yes.
+  If it is about to expire, the shop waits until 2 minutes after it expires and cancels only if it was
+  not paid. Your agent then buys again only if you say yes and no payment of the old invoice is recorded
+  or still pending.
 - The invoice tells the buyer, and the Agent Box service that carries the message, the seller's
   Lightning node id and the amount.
 - The sealed records name the payment by its payment hash, with the amounts. The seller's own record also

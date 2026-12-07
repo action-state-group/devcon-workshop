@@ -216,7 +216,7 @@ prompt: |
   conversation cannot be paid (a failed or expired invoice), cancel the deal and, if your user wants, start
   a new purchase with `mbx send`. Before any new purchase after a cancelled Lightning deal (yours or the shop's), run
   `lightning inspect <the old conversation>` and ask your user: buy again only on their yes and only when `your_payment`
-  is `none` or `failed`; otherwise tell your user a payment may have left, and hold.{% else %} Act as its verdict says (above): run `pay-x402 <conversation> PRICE
+  is `none` or `failed`, or it says the conversation has no invoice from the shop (nothing could have been paid); otherwise tell your user a payment may have left, and hold.{% else %} Act as its verdict says (above): run `pay-x402 <conversation> PRICE
   <content_digest> <check_id>` (it counts the payment on your deal, "pays" on the test network and seals your payer leg,
   `~/deals/<conversation>/outgoing/payer-leg.json`). Then send a NEW accept naming the seller's latest proposal, with
   `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), compare the saved sticker.png's sha256

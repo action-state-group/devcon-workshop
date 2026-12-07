@@ -367,8 +367,9 @@ def iso(ms):
 
 
 SENT_EXPIRING = ("this conversation's invoice was already sent and expires within 10 minutes (or has expired). Do not make another: "
-                 "the buyer keeps only the first. Wait until 2 minutes after it expires, then run 'lightning receive {conv} {hash}'. If it was paid, "
-                 "carry on with this deal; if not, cancel it (mbx reply {conv} cancel <text>). The buyer can then start a new purchase")
+                 "the buyer keeps only the first. Wait until 2 minutes after it expires, then run 'lightning receive {conv} {hash}'. "
+                 "If it prints received true, carry on with this deal; if received false, cancel it (mbx reply {conv} cancel <text>) and "
+                 "the buyer can start a new purchase; if it exits 3, the payment is not settled yet: run it again")
 
 
 def cmd_invoice(conv):
@@ -619,6 +620,10 @@ def cmd_receive(conv, h, wait_s=120):
             tx = None
         if tx and tx.get("status") in ("succeeded", "failed"):
             break
+        # 2 minutes past expiry with no record of a payment: it was not paid. A pending one is not known yet.
+        if tx is None and now_ms() > inv.get("expires_at_ms", 0) + 120_000:
+            print(json.dumps({"received": False, "status": "unpaid"}))
+            return
         if time.time() >= end:
             die("your wallet has not reported that payment settled yet; run this again in a minute", 3)
         time.sleep(3)
