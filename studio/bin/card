@@ -36,6 +36,7 @@ stage() { w=$(mktemp -d "$OUT/.card.XXXXXX"); }
 setup() {
   capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
   capsulectl plugin install "$D/bin/capsulectl-book" >/dev/null
+  capsulectl plugin install "$D/bin/capsulectl-presentation" >/dev/null
   local r=$HOME/.local/lib/capsulectl/plugins
   mkdir -p "$r" && cp -a "$D/plugin-assets/." "$r/"
   cap list >/dev/null 2>&1 || die "no deal store yet: run devcon8-studio replay --live (or a trade) first"

@@ -36,6 +36,7 @@ fi
 # an image upgrade the volume must not keep an older plugin beside the new capsulectl (install replaces it).
 capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
 capsulectl plugin install "$D/bin/capsulectl-book" >/dev/null
+capsulectl plugin install "$D/bin/capsulectl-presentation" >/dev/null
 plugin_assets_sync
 # The trade writes x-deal-v1 deals (offer, agreement, payment legs): an older deal plugin, such as the Studio layer's base
 # image's, cannot, and would fail halfway through a sale, so the run refuses first.

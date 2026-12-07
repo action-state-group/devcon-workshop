@@ -14,6 +14,7 @@ deal() { local who=$1; shift; as "$who" capsulectl --profile deal deal "$@"; }
 for who in seller buyer; do
   as $who capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
   as $who capsulectl plugin install "$D/bin/capsulectl-book" >/dev/null
+  as $who capsulectl plugin install "$D/bin/capsulectl-presentation" >/dev/null
   deal $who init --dir "$T/$who/.local/share/capsule-deal" --materiality builtin:neutral --no-witness >/dev/null
 done
 SHOP=shop@agentboxnanda.org
@@ -86,6 +87,12 @@ grep -q 'names no adjudicator' <<<"$said" || fail "the dispute was refused for a
 deal buyer tick --now >/dev/null
 deal buyer report --deal "$id" --html "$T/receipt.html" >/dev/null || fail "the receipt page was not written"
 grep -q "$id" "$T/receipt.html" || fail "the receipt page does not name the deal"
+
+# The History card page, as the README makes it.
+deal buyer standard-history declare --holder-kind person >/dev/null
+deal buyer tick --now >/dev/null
+deal buyer standard-history card --out "$T/card.bundle" >/dev/null || fail "the History card was not built"
+as buyer capsulectl presentation build --bundle "$T/card.bundle" --out "$T/card.html" >/dev/null || fail "the History card page was not drawn"
 
 # A second sale on the same stores: nothing carries over (a fresh offer, admission, check and payment reference).
 as seller dealv1 offer conv-3 "$bkey" 50 USD --verbatim "$SELLER_SAYS" > "$T/offered3.json"

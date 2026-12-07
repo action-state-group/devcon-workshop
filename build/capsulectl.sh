@@ -20,10 +20,11 @@ arch=$(go env GOARCH)
 core_version=$(cd "$src/eb/capsulectl" && go list -m -f '{{.Version}}' "$core")
 core_commit=$(cd "$src/eb/capsulectl" && go mod download -json "$core@$core_version" | jq -er .Origin.Hash)
 GOBIN=$src/core CGO_ENABLED=0 go install -trimpath -buildvcs=false \
-  -ldflags "-s -w -buildid= -X $core/cli.CLIVersion=$core_version -X $core/cli.CLICommit=$core_commit" "$core/cmd/capsulectl@$core_version"
+  -ldflags "-s -w -buildid= -X $core/cli.CLIVersion=$core_version -X $core/cli.CLICommit=$core_commit" "$core/cmd/capsulectl@$core_version" "$core/cmd/capsulectl-presentation@$core_version"
 
 mkdir -p "$OUT/bin" "$OUT/agent" "$OUT/plugin-assets"
-install -m 0755 "$src/core/capsulectl" "$OUT/bin/capsulectl"
+# The core draws no pages: `presentation build` is its own plugin, installed beside the deal and book plugins.
+for c in capsulectl capsulectl-presentation; do install -m 0755 "$src/core/$c" "$OUT/bin/$c"; done
 for p in deal book; do install -m 0755 "$src/dist/capsulectl-$p-$version-linux-$arch" "$OUT/bin/capsulectl-$p"; done
 tar -xzf "$src/dist/deal-skill-$version.tar.gz" -C "$OUT/agent"
 tar -xzf "$src/dist/deal-view-$version.tar.gz" -C "$OUT/plugin-assets"
