@@ -200,6 +200,16 @@ class Mbx(unittest.TestCase):
             self.assertNotIn("files", out, i)
             self.assertEqual([r["reason"] for r in out["files_refused"]], [reason], i)
 
+    def test_a_file_that_would_break_the_parser_is_refused(self):
+        deep = b'{"a":' + b"[" * 100000 + b"]" * 100000 + b"}"
+        packed = base64.b64encode(zlib.compress(deep)).decode()
+        self.bought()
+        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", b"{}", size=float("inf"))]}))
+        self.assertEqual([r["reason"] for r in out["files_refused"]], ["malformed"])
+        # Python 3.12 (the image's) cannot parse this and refuses it; a newer one saves it. Neither may raise.
+        self.bought("conv_2")
+        mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", deep, encoding="zlib", b64=packed)]}, conv="conv_2"))
+
     def test_email_and_unknown_kinds_dropped(self):
         self.assertIsNone(mbx.parse(self.msg("email", {})))
         self.assertIsNone(mbx.parse(self.msg("request", {"channel": "email"})))

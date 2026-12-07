@@ -386,7 +386,7 @@ def save_files(conv, kind, files, buyer=False):
                 raise ValueError("not_a_png")
             if name.endswith((".json", ".bundle")) and not isinstance(json.loads(raw), dict):
                 raise ValueError("not_json")
-        except (KeyError, ValueError, TypeError, zlib.error) as e:
+        except (KeyError, ValueError, TypeError, OverflowError, RecursionError, zlib.error) as e:
             refused.append({"name": name if name in allowed else "(other)", "reason": e.args[0] if e.args and e.args[0] in REASONS else "malformed"})
             continue
         d = os.path.join(DEALS, conv)
