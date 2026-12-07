@@ -17,4 +17,4 @@ STUDIO_TERMS_ENTRY=scripts/studio/terms
 # x-deal-v1 replay; it needs capsulectl-deal with `deal tick --now`, v0.1.1 or later). This commit has the
 # seller's row charged_as_agreed, which step 6 disputes (evidencebook#1384), and rules it with the signed offer (evidencebook#1386).
 STUDIO_DEAL_REPO=https://github.com/action-state-group/evidencebook
-STUDIO_DEAL_COMMIT=0b735746120da02da80a2d3a0952a18b9b817970
+STUDIO_DEAL_COMMIT=a1fc2a90e579d96b11298c70e55031090ed0fea8
