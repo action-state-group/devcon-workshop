@@ -421,7 +421,7 @@ def offer_check_refusal(d, msat):
     if bad:
         return f"the proposal does not match the offer your user picked ({', '.join(bad)} mismatch)"
     if k.get("history") == "claimed":
-        return "the seller's History card is not opened yet: run card open on it with --announced-key"
+        return "the seller's History card is not opened yet: run card open on its history-staple.json, which must say VERIFIED"
     if k.get("unit", "msat") != "msat":
         return "the proposal is not a Lightning price"
     if k.get("amount", msat) != msat:

@@ -2,6 +2,7 @@
 
 Run: python3 -I tests/test_mbx.py   (no network; the gateway is never called)
 """
+import hashlib
 import base64, contextlib, hashlib, io, importlib.machinery, importlib.util, json, os, sys, tempfile, unittest, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -147,25 +148,24 @@ class Mbx(unittest.TestCase):
         self.assertEqual(mbx.attachments("proposal", []), ({}, [], False))
 
     def test_a_card_is_saved_only_by_the_buyer_it_was_sent_to(self):
-        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", b"{}"), attach("history-card.bundle", b"{}")]}))
+        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", b"{}")]}))
         self.assertEqual(out["you_are"], "seller")
         self.assertNotIn("files", out)
-        self.assertEqual([r["reason"] for r in out["files_refused"]], ["name_not_allowed"] * 2)
+        self.assertEqual([r["reason"] for r in out["files_refused"]], ["name_not_allowed"])
 
     def test_a_proposal_carries_the_history_card_and_nothing_else(self):
         staple = b'{"derivation": "standard_history/1", "staple": {}}'
-        bundle = b'{"bundle": 1}'
         self.bought()
-        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", staple), attach("history-card.bundle", bundle)]}))
-        self.assertEqual(out["files"], [os.path.join(mbx.DEALS, "conv_1", n) for n in ("history-staple.json", "history-card.bundle")])
+        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", staple)]}))
+        self.assertEqual(out["files"], [os.path.join(mbx.DEALS, "conv_1", "history-staple.json")])
         self.assertEqual(open(out["files"][0], "rb").read(), staple)
         self.bought("conv_2")
-        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", b"[1]"), attach("history-card.bundle", b"nope"),
+        out = mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", b"[1]"), attach("history-card.bundle", b"{}"),
                                                           attach("other.json", staple), attach("sticker.png", PNG)]}, conv="conv_2"))
         self.assertNotIn("files", out)
-        self.assertEqual([r["reason"] for r in out["files_refused"]], ["not_json", "malformed", "name_not_allowed", "name_not_allowed"])
+        self.assertEqual([r["reason"] for r in out["files_refused"]], ["not_json", "name_not_allowed", "name_not_allowed", "name_not_allowed"])
         d = os.path.join(self.tmp.name, "out"); os.makedirs(d)
-        for name, ok in (("history-staple.json", True), ("history-card.bundle", True), ("x-history-staple.json", False)):
+        for name, ok in (("history-staple.json", True), ("history-card.bundle", False), ("x-history-staple.json", False)):
             with open(os.path.join(d, name), "wb") as f:
                 f.write(staple)
             if ok:
@@ -317,8 +317,7 @@ class Mbx(unittest.TestCase):
         msg["sender"] = mbx.URN + "shop@agentboxnanda.org"
         files = []
         if staple_key is not None:
-            files = [attach("history-staple.json", json.dumps({"staple": {"reply": {"responder": staple_key}}}).encode()),
-                     attach("history-card.bundle", b'{"a":1}')]
+            files = [attach("history-staple.json", json.dumps({"staple": {"reply": {"responder": staple_key}}}).encode())]
         msg["constraints"] = dict(constraints, files=files)
         return mbx.parse(msg)
 
@@ -394,11 +393,27 @@ class Mbx(unittest.TestCase):
         self.pick(self.LN)
         self.assertEqual(self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")["offer_check"]["history"], "claimed")
         self.assertEqual(self.proposal({"price_msat": 400})["offer_check"]["history"], "mismatch")   # the staple file is still on disk
-        # A staple without its bundle is not a card either.
-        msg = self.msg("proposal", {"price_msat": 400, "files": [attach("history-staple.json", json.dumps(
-            {"staple": {"reply": {"responder": "ed25519:abcdef0123"}}}).encode())]})
-        msg["sender"] = mbx.URN + "shop@agentboxnanda.org"
-        self.assertEqual(mbx.parse(msg)["offer_check"]["history"], "mismatch")
+
+    def test_offer_check_holds_what_card_open_checks_against(self):
+        self.pick(dict(self.LN, history_checkpoint_key="c" * 64))
+        def held():
+            with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+                return json.load(f)
+        shown = self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")["offer_check"]
+        self.assertNotIn("history_key", shown)
+        chk = held()
+        with open(os.path.join(mbx.DEALS, "conv_1", "history-staple.json"), "rb") as f:
+            self.assertEqual(chk["history_sha256"], hashlib.sha256(f.read()).hexdigest())
+        self.assertEqual((chk["history_key"], chk["history_checkpoint_key"]), ("ed25519:abcdef0123", "c" * 64))
+        self.proposal({"price_msat": 400})
+        self.assertNotIn("history_sha256", held())
+
+    def test_a_later_pick_does_not_change_what_a_conversation_is_held_to(self):
+        self.pick(self.LN)
+        held = mbx.picked_offer()
+        mbx.save_state("picks.json", {"conv_1": held})
+        os.remove(os.path.join(self.tmp.name, "offers.json"))   # a new or cleared search
+        self.assertEqual(self.proposal({"price_msat": 400})["offer_check"]["history"], "mismatch")
 
     def test_address(self):
         self.assertEqual(mbx.address("urn:air:host39.org:personal:Shop@AgentBoxNanda.org"), "shop@agentboxnanda.org")

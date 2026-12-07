@@ -4,16 +4,13 @@
 #                        make this profile's card: ~/studio/cards/NAME.bundle and NAME.html (default
 #                        NAME history-card); the page renders offline from the bundle alone
 #   card staple [--fresh]
-#                        the seller's staple for its next proposal: ~/studio/cards/stapled/
-#                        history-staple.json and history-card.bundle (the shared copy, without the
-#                        deals it counts), both for `mbx reply ... proposal ... --attach`
-#   card open BUNDLE [--announced-key KEY]
-#                        the buyer's side: BUNDLE is the received history-card.bundle, beside its
-#                        history-staple.json. Checks the staple, checks that the bundle's card is the
-#                        stapled card, then draws ~/studio/cards/from-<conversation>.html
-#                        With --announced-key (the key the seller published in its offer), a staple signed
-#                        by any other key is refused, and a pass marks this conversation's card opened for the
-#                        payment tools (it proves the card matches the published key, not that the seller holds it: a seller could announce another seller's key and forward that seller's card).
+#                        the seller's staple for its next proposal: ~/studio/cards/stapled/history-staple.json, a
+#                        history_card/2 (the checkpoints of its deal log, no deal counts), for `mbx reply ... proposal ... --attach`
+#   card open history-staple.json
+#                        the buyer's side: checks the staple that came with the latest proposal against the two keys the
+#                        picked offer announced (offer-check.json beside it, written by mbx), and prints what was checked and
+#                        what was not. Only then is the card marked verified for the payment tools. The staple's own key is
+#                        never taken for the seller's.
 # The card is as of the newest checkpoint, and checkpoints come every five minutes (give or take one).
 # A deal made since the last one is counted by the next. `card` cuts a checkpoint when one is due and says
 # which one the card is as of; --fresh waits (up to seven minutes) for a new checkpoint, so a deal just
@@ -43,31 +40,28 @@ setup() {
   mkdir -p "$OUT/stapled"
 }
 
-# Declare as a person. Only a staple needs the card answered (`--answer`), so only `staple` asks for it; a
-# later declaration with the same values keeps the checkpoint current. There is no verb that reads the
-# declaration, so each verb declares what it needs.
-declare_holder() { cap standard-history declare --holder-kind person "$@" >/dev/null; }
+# Declare as a person. There is no verb that reads the declaration, so `make` declares before it counts.
+declare_holder() { cap standard-history declare --holder-kind person >/dev/null; }
 
-# build_card OUT FRESH [--shared]: write the bundle as of the newest checkpoint. A checkpoint is cut
-# first when one is due. With FRESH=1, wait (up to seven minutes) for one to be cut now, so a deal made
-# a moment ago is counted; without it, the card may be as of an older one, and the way out is said.
-build_card() {
-  local out=$1 fresh=$2; shift 2
-  local err waited=0 msg state cut=0
-  err=$(dirname "$out")/err.$$
+# checkpointed TO FRESH CMD...: run CMD, which reads the newest checkpoint, with its output in TO. A checkpoint
+# is cut first when one is due. With FRESH=1, wait (up to seven minutes) for one to be cut now, so a deal made
+# a moment ago is counted; without it, the answer may be as of an older one, and the way out is said.
+checkpointed() {
+  local to=$1 fresh=$2; shift 2
+  local err=$w/err waited=0 msg state cut=0
   while :; do
-    msg=$(cap tick 2>"$err") || { cat "$err" >&2; rm -f "$err"; die "could not cut a checkpoint"; }
+    msg=$(cap tick 2>"$err") || { cat "$err" >&2; die "could not cut a checkpoint"; }
     state=$(jq -r .state <<<"$msg")
     [ "$state" != ticked ] || cut=1
-    if { [ "$fresh" != 1 ] || [ "$cut" = 1 ]; } && cap standard-history card --out "$out" "$@" >/dev/null 2>"$err"; then break; fi
-    # Wait only when a checkpoint is still needed (--fresh, none cut yet) or the card says it is stale;
+    if { [ "$fresh" != 1 ] || [ "$cut" = 1 ]; } && "$@" >"$to" 2>"$err"; then break; fi
+    # Wait only when a checkpoint is still needed (--fresh, none cut yet) or the answer says it is stale;
     # any other refusal is the real error and is shown.
     if { [ "$fresh" = 1 ] && [ "$cut" = 0 ]; } || grep -q 'declaration or policy changed\|no finished checkpoint' "$err"; then
-      [ "$waited" -lt 420 ] || { rm -f "$err"; die "the next checkpoint did not come within seven minutes"; }
+      [ "$waited" -lt 420 ] || die "the next checkpoint did not come within seven minutes"
       [ "$waited" -gt 0 ] || echo "card: waiting for the next checkpoint (due $(jq -r '.due // "soon"' <<<"$msg")); checkpoints are about five minutes apart" >&2
       sleep 5; waited=$((waited + 5)); cut=0
     else
-      cat "$err" >&2; rm -f "$err"; die "the card was not built"
+      cat "$err" >&2; die "the card was not built"
     fi
   done
   rm -f "$err"
@@ -85,6 +79,27 @@ page() { # BUNDLE HTML
     || die "the page was drawn without the History card module (the generic page is not a card)"
 }
 
+# The counts are on this page only; the line sits outside the page's own render container.
+note_no_counts() { # HTML
+  python3 -I - "$1" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+line = "<p>This page shows your deal counts. The staple sent with a proposal carries no deal counts.</p>"
+i = s.rfind("</body>")
+if i < 0:
+    sys.exit(1)
+open(p, "w", encoding="utf-8").write(s[:i] + line + s[i:])
+PY
+}
+
+# What a buyer is told about the staple. Only fixed words: nothing from another agent's file is echoed.
+not_verified() { # REASON
+  echo "History card: NOT VERIFIED: $1. Do not pay on this card."
+  echo "A history_card/2 staple carries no deal counts."
+  exit 1
+}
+
 verb=${1:-}; shift || true
 case $verb in
 make)
@@ -93,65 +108,43 @@ make)
   [[ $name =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "NAME is letters, digits, - and _"
   setup; declare_holder
   stage
-  build_card "$w/$name.bundle" "$fresh"
+  checkpointed /dev/null "$fresh" cap standard-history card --out "$w/$name.bundle"
   page "$w/$name.bundle" "$w/$name.html"
+  note_no_counts "$w/$name.html" || die "the page was not drawn"
   mv -f "$w/$name.bundle" "$OUT/$name.bundle"; mv -f "$w/$name.html" "$OUT/$name.html"
   jq -nc --arg bundle "$OUT/$name.bundle" --arg page "$OUT/$name.html" '{bundle:$bundle, page:$page}' ;;
 staple)
   fresh=0; [ "${1:-}" != --fresh ] || fresh=1
-  setup; declare_holder --answer
-  stage
-  build_card "$w/history-card.bundle" "$fresh" --shared
-  cap standard-history staple --derivation standard_history/1 >"$w/history-staple.json" \
-    || die "the staple was not built"
-  mv -f "$w/history-card.bundle" "$w/history-staple.json" "$OUT/stapled/"
-  jq -nc --arg d "$OUT/stapled" '{staple:($d+"/history-staple.json"), bundle:($d+"/history-card.bundle")}' ;;
+  setup; stage
+  checkpointed "$w/history-staple.json" "$fresh" cap standard-history staple --derivation history_card/2
+  mv -f "$w/history-staple.json" "$OUT/stapled/"
+  rm -f "$OUT/stapled/history-card.bundle"  # an older image's staple had a card beside it
+  jq -nc --arg f "$OUT/stapled/history-staple.json" '{staple:$f}' ;;
 open)
-  f=${1:?usage: card open BUNDLE [--announced-key KEY]}; shift
-  announced=
-  if [ "${1:-}" = --announced-key ]; then announced=${2:?--announced-key needs the key from the offer}; shift 2; fi
-  [ $# = 0 ] || die "usage: card open BUNDLE [--announced-key KEY]"
-  [ -s "$f" ] || die "no such card: $f"
-  staple=$(dirname "$f")/history-staple.json
-  [ -s "$staple" ] || die "no history-staple.json beside $f: a card that came without its staple is not opened"
-  setup; stage; work=$w
-  # The staple prints the request and reply octets as embedded JSON; `verify --history` reads them as
-  # {media_type, octets_text} (capsule-cli#551), so wrap them here, byte for byte (compact JSON).
-  key=$(python3 -I - "$staple" "$work/carried.json" 2>/dev/null <<'PY'
-import json, sys
-s = json.load(open(sys.argv[1]))["staple"]
-wrap = lambda o: {"media_type": "application/json", "octets_text": json.dumps(o, separators=(",", ":"), ensure_ascii=False)}
-json.dump({"history": "standard_history/1", "request": wrap(s["request"]), "reply": wrap(s["reply"])}, open(sys.argv[2], "w"))
-print(s["reply"]["responder"])
-PY
-  ) || die "$staple is not a staple"
-  [ -z "$announced" ] || [ "$key" = "$announced" ] \
-    || die "MISMATCH: the card is signed by key ${key:0:8}…, not the key the seller announced in its offer; do not pay"
-  # The key is the staple's own: the buyer's deal holds no key for the seller (two-sided-receipt.md), so
-  # this proves the card is signed, bound to its request and unchanged, not who the seller is.
-  report=$(capsulectl verify --history "$work/carried.json" --holder-key "$key" 2>/dev/null) \
-    || die "the staple was not accepted: $(jq -c '{verdict, envelope_properties, history_properties}' <<<"$report" 2>/dev/null)"
-  [ "$(jq -r .verdict <<<"$report")" = ACCEPTED ] || die "the staple was not accepted: $(jq -c '{verdict, envelope_properties, history_properties}' <<<"$report")"
-  python3 -I - "$staple" "$f" 2>/dev/null <<'PY' || die "the bundle's card is not the stapled card"
-import base64, json, sys
-stapled = json.loads(base64.b64decode(json.load(open(sys.argv[1]))["staple"]["reply"]["artifact"]))
-b = json.load(open(sys.argv[2]))
-sys.exit(0 if b["disclosures"][b["root"]]["agent_input"] == stapled else 1)
-PY
-  conv=$(basename "$(dirname "$f")")
-  [[ $conv =~ ^[A-Za-z0-9_-]{1,128}$ ]] || conv=received
-  page "$f" "$work/page.html"
-  mv -f "$work/page.html" "$OUT/from-$conv.html"
-  jq -nc --arg bundle "$f" --arg page "$OUT/from-$conv.html" '{bundle:$bundle, page:$page}'
-  if [ -n "$announced" ]; then
-    # Tell the payment tools (pay-x402, lightning pay) that this conversation's card is opened and its key is the announced one.
-    chk=$HOME/deals/$conv/offer-check.json
-    if [ -s "$chk" ] && jq -e 'type == "object" and .history == "claimed"' "$chk" >/dev/null 2>&1; then
-      jq -c '.history = "verified"' "$chk" > "$chk.tmp" && mv -f "$chk.tmp" "$chk"
-    fi
-    echo "card: signed by key ${key:0:8}…, which matches the key in the seller's offer, and the bundle's card is the stapled card. Not checked: that the seller holds this key. A seller could announce another seller's key and forward that seller's card; this check does not tie the card to your conversation." >&2
-  else
-    echo "card: signed by key ${key:0:8}…, and the bundle's card is the stapled card. Not checked: that this key is the seller's. Your deal doesn't record the seller's key, so it comes from the card itself." >&2
-  fi ;;
+  [ $# = 1 ] || die "usage: card open history-staple.json"
+  f=$1
+  [ -s "$f" ] || die "no such staple: $f"
+  mkdir -p "$OUT"; stage
+  cp "$f" "$w/staple.json"  # what is hashed is what is verified
+  sum=$(sha256sum "$w/staple.json" | cut -d' ' -f1)
+  jq -e '.staple.reply.derivation == "history_card/2"' "$w/staple.json" >/dev/null 2>&1 || not_verified "the file is not a history_card/2 staple"
+  chk=$(dirname "$f")/offer-check.json
+  field() { jq -r --arg k "$1" '.[$k] // "" | strings' "$chk" 2>/dev/null || true; }
+  key=$(field history_key) ckey=$(field history_checkpoint_key)
+  [ -n "$key" ] || not_verified "you picked no offer for this conversation that announces a History card, so there is no key to check it against"
+  [[ $ckey =~ ^[0-9a-f]{64}$ ]] || not_verified "the offer announces no checkpoint key"
+  [ "$sum" = "$(field history_sha256)" ] || not_verified "this is not the staple that came with the latest proposal"
+  report=$(capsulectl verify --history "$w/staple.json" --counterparty-key "$key" --checkpoint-key "$ckey" 2>/dev/null) && rc=0 || rc=$?
+  if [ "$rc" != 0 ] || ! jq -e '.verdict == "ACCEPTED" and .kind == "history_card/2"' <<<"$report" >/dev/null 2>&1; then
+    failed=$(jq -r '[.staples[]?.properties | to_entries[] | select(.value == "FAIL") | .key | select(test("^[a-z_]+$"))] | unique | join(", ")' <<<"$report" 2>/dev/null) || failed=""
+    not_verified "it does not pass under the keys the offer announces${failed:+ (failed: $failed)}"
+  fi
+  # Mark it only if the latest proposal is still the one this file came with.
+  jq -c --arg s "$sum" 'if .history == "claimed" and .history_sha256 == $s then .history = "verified" else . end' "$chk" >"$chk.tmp" && mv -f "$chk.tmp" "$chk"
+  [ "$(field history)" = verified ] || not_verified "the latest proposal's card is not marked as coming from the seller's key"
+  echo "History card: VERIFIED against the seller's offer."
+  echo "Checked: the staple is unchanged, it is signed by the key the offer announces, and its checkpoints are signed by the checkpoint key the offer announces."
+  echo "Not checked: that the seller holds these keys (a seller could announce another seller's keys and forward that seller's card), how recent the card is, or any witness receipt."
+  echo "A history_card/2 staple carries no deal counts." ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

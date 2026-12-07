@@ -47,7 +47,7 @@ USER_AGENT = "devcon-workshop-mbx/1 (+https://github.com/action-state-group/devc
 # the sticker and the payee leg (payee-leg.json). A seller's proposal may also carry its History card (Studio step 5): the
 # staple, and the shared copy of the card bundle that the buyer's `card open` draws offline.
 ATTACH = {"accept": {"buyer-agreement.json", "payer-leg.json"}, "delivery": {"sticker.png", "payee-leg.json"},
-          "proposal": {"offer.sent.json", "seller-agreement.json", "history-staple.json", "history-card.bundle"}}
+          "proposal": {"offer.sent.json", "seller-agreement.json", "history-staple.json"}}
 KINDS = {"request", "proposal", "accept", "decline", "confirm", "cancel"}
 SAFE = re.compile(r"[^A-Za-z0-9 _.,:/@+-]")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -225,7 +225,7 @@ def staple_key(path):
     return k if isinstance(k, str) and len(k) <= 128 else None
 
 
-def offer_check(shop, c, saved):
+def offer_check(shop, c, saved, conv=None):
     """A shop's proposal against the offer the user picked, field by field, before anything is paid:
     verified (the proposal's own payment requirements say the same), mismatch (they differ, or the
     proposal lacks what the offer promised), or claimed (nothing here can check it: the item until
@@ -233,7 +233,8 @@ def offer_check(shop, c, saved):
     A field the seller did not publish is left out. The listed price is advisory: any other price is
     a mismatch, never silently accepted. `amount` and `unit` are what the proposal asks, so the pay
     commands refuse any other amount. None when the user picked no offer from this shop."""
-    p = picked_offer()
+    # The offer picked when this conversation was opened: a later search or pick does not change what its proposals are held to.
+    p = state("picks.json").get(conv) or picked_offer()
     if not p or p.get("address") != shop:
         return None
     o = p["offer"]
@@ -256,10 +257,16 @@ def offer_check(shop, c, saved):
         if not terms_ok:
             out["price"] = "mismatch"
     if o.get("history_staple") is True:
-        # Both files must have come with this very proposal; an earlier proposal's card does not count.
+        # The staple must have come with this very proposal; an earlier proposal's card does not count. `card open` checks it
+        # against the two announced keys and the bytes that came with this proposal, all kept here.
         here = {os.path.basename(x): x for x in saved}
-        k = staple_key(here["history-staple.json"]) if {"history-staple.json", "history-card.bundle"} <= set(here) else None
+        path = here.get("history-staple.json")
+        k = staple_key(path) if path else None
         out["history"] = "claimed" if k is not None and k == o.get("history_key") else "mismatch"
+        out["history_key"], out["history_checkpoint_key"] = o.get("history_key"), o.get("history_checkpoint_key")
+        if path:
+            with open(path, "rb") as f:
+                out["history_sha256"] = hashlib.sha256(f.read()).hexdigest()
     return out
 
 
@@ -339,7 +346,7 @@ def png_ok(raw, max_side=1024):
         return False
 
 
-CARD_FILES = {"history-staple.json", "history-card.bundle"}
+CARD_FILES = {"history-staple.json"}
 
 
 def save_files(conv, kind, files, buyer=False):
@@ -425,9 +432,10 @@ def parse(m):
         else:
             out.setdefault("dropped", []).append("invoice")
     if kind == "proposal" and out["you_are"] == "buyer" and bought.get(conv):
-        chk = offer_check(bought[conv], out["constraints"], saved)
+        chk = offer_check(bought[conv], out["constraints"], saved, conv)
         if chk:
-            out["offer_check"] = chk
+            # The model sees the labels; the keys and digest `card open` checks against stay in the file.
+            out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_")}
             # `pay-x402` and `lightning pay` read this: they refuse a mismatch, a card not yet opened, and any other amount.
             d = os.path.join(DEALS, conv)
             os.makedirs(d, mode=0o700, exist_ok=True)
@@ -514,6 +522,10 @@ def main(argv):
         os.makedirs(STATE, mode=0o700, exist_ok=True)
         with open(os.path.join(STATE, "buying.json"), "w") as f:
             json.dump(b, f)
+        p = picked_offer()
+        if p and p.get("address") == a:
+            picks = state("picks.json"); picks[conv] = p
+            save_state("picks.json", picks)
         mark_spent()
         print(json.dumps({"conversation": conv, "to": a}))
     elif cmd == "reply" and len(argv) >= 5:
@@ -523,7 +535,7 @@ def main(argv):
         constraints, files, invoice = attachments(kind, rest)
         if kind == "proposal" and announces_card() and not CARD_FILES <= {f["name"] for f in files}:
             die("your published offer announces a History card, so a proposal must carry it: make it with 'card staple' and "
-                "attach history-staple.json and history-card.bundle (or 'devcon8 nanda offer --remove' to stop announcing it)", 2)
+                "attach history-staple.json (or 'devcon8 nanda offer --remove' to stop announcing it)", 2)
         if invoice:
             if kind != "proposal":
                 die("only a proposal carries an invoice", 2)

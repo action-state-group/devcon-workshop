@@ -15,10 +15,11 @@ What it adds:
 - `devcon8-studio`, the same as `devcon8 trade` with the Studio recipe, and `devcon8-studio replay` (and `replay --live`, the same ten sales in the seller's live deal profile before its first trade, so the live trade makes eleven), which
   puts ten sample sticker sales in `~/studio/replay` (evidencebook's replay, at the commit pinned in
   `versions.lock`) for the first rehearsal.
-- `card make | staple | open`, the History card (demo step 5): `card make` writes the card and its page
-  (offline, from the bundle alone) under `~/studio/cards`; `card staple` writes the seller's staple and the
-  shared copy of its card for its next proposal; `card open FILE` is the buyer's side, which verifies a
-  received card and draws it. A card is as of a checkpoint cut after the holder was declared, and checkpoints
+- `card make | staple | open`, the History card (demo step 5): `card make` writes your card and its page
+  (offline, from the bundle alone) under `~/studio/cards`; `card staple` writes the seller's staple for its next
+  proposal, a history_card/2, which carries no deal counts; `card open FILE` is the buyer's side, which checks a
+  received staple against the two keys the picked offer announced and prints what was checked and what was not.
+  A card is as of a checkpoint cut after the holder was declared, and checkpoints
   are about five minutes apart, so run `card make` once early (it declares the holder), and use `--fresh` at step 5 so
   the live deal is counted (it waits up to seven minutes for a new checkpoint and says so).
 - `dispute DEAL --words TEXT` and `dispute show DEAL`, and `referee rule DEAL --buyer HOME --seller HOME` (demo
@@ -193,7 +194,9 @@ In each container (seller and buyer), press Ctrl-C once and say:
 This waits for the next checkpoint, up to seven minutes (about 5 minutes in the run). Expect the seller's card to count
 11 provided and the buyer's 1 bought. Both read "we couldn't tell", because these deals have no Result.
 
-To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Expected output (not seen in a hand-run): `card: signed by key …, and the bundle's card is the stapled card. Not checked: that this key is the seller's.`
+To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so expect (not seen in a hand-run): `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`.
+
+To see it verified, publish the seller's offer with the card (`devcon8 nanda offer --history`, after `card staple`), and have the buyer's goose find and pick that offer (`offers find`, then `offers pick`) before it buys. Expect (not seen in a hand-run): `History card: VERIFIED against the seller's offer.`
 
 ### Step 6: dispute and ruling
 
@@ -225,7 +228,7 @@ Everything runs in the seller container, because the replay stores are there. Do
    1 received, ended against them.
 
 Say two things when recording: both cards still read "10 we couldn't tell", with the dispute under Disputes, so do not say
-the disputed sale's entry reads from a Result; and `card open` proves the signature and the binding, not that the key is the seller's.
+the disputed sale's entry reads from a Result; and `card open` checks the card against the keys the seller announced, not that the seller holds them.
 
 ### Known problems
 
