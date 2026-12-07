@@ -182,8 +182,9 @@ prompt: |
   `mbx send {{ shop }} "<a short request for one fox sticker>" '{"deal_key": "<dealv1 key>"}'`. When the proposal arrives (it carries
   `offer.sent.json`):
   if its files also include `history-staple.json`, first run `card open <that file>` as a command of its own (if there
-  is no `card` command here, skip this). Your very next output is a message to your user that quotes every line it
-  printed, word for word, and no tool call comes before that message. Then
+  is no `card` command here, skip this). If it says VERIFIED, quote every line it printed to your user. If it says
+  NOT VERIFIED, quote every line, ask whether to go on with this purchase, and END YOUR TURN: your user's answer comes
+  next. On their yes run `card go <conversation> --said "<their words>"`; on their no, decline. Then
   check it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`price_cents` at most 50, and a content_digest.{% endif %}{% if pay == "lexe" %} It must show `rail: lightning` (the
   shop's invoice was saved); if it does not, the shop sells only the simulated way: decline, and tell
   your user.{% else %} If it shows `rail: lightning`, the shop wants a real Lightning payment, which
@@ -260,10 +261,10 @@ prompt: |
     Send it with that proposal: `mbx reply <conversation> proposal <text> <constraints-json>
     --attach <staple path>` (in a `--pay lexe` run, keep `--invoice` on that
     proposal). The staple carries no deal counts. Staple it only when your user asked you to, or when your published offer announces a History card (`nanda offer --history`): then every proposal carries it.
-  - When `mbx wait` shows a proposal with `history-staple.json` among its `files`, tell your user the
-    seller sent its card, run `card open <that path>` and copy all of what it prints into your reply, word for word, before you
-    check or pay anything: your user does not see tool output. It says VERIFIED only against
-    the keys of the offer they picked; otherwise it says NOT VERIFIED and why. It draws no page.
+  - When `mbx wait` shows a proposal with `history-staple.json` among its `files`, run `card open <that path>` and copy
+    all of what it prints into your reply, word for word: your user does not see tool output. It says VERIFIED only
+    against the keys of the offer they picked; otherwise it says NOT VERIFIED and why, and you stop for your user's
+    answer before you agree to anything (`dealv1 agree-buyer` refuses until then). It draws no page.
   DISPUTES. Your user, as a buyer, may say that what they bought was not what was offered and ask you to
   dispute it:
   - Find the deal they mean (`capsulectl --profile deal deal list`; for a past sale from the replay, list it with

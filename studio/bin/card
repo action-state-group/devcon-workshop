@@ -11,6 +11,8 @@
 #                        picked offer announced (offer-check.json beside it, written by mbx), and prints what was checked and
 #                        what was not. Only then is the card marked verified for the payment tools. The staple's own key is
 #                        never taken for the seller's.
+#   card go CONVERSATION --said "<the buyer's words>"
+#                        after a NOT VERIFIED card, the buyer said to go on: only then does `dealv1 agree-buyer` go on
 # The card is as of the newest checkpoint, and checkpoints come every five minutes (give or take one).
 # A deal made since the last one is counted by the next. `card` cuts a checkpoint when one is due and says
 # which one the card is as of; --fresh waits (up to seven minutes) for a new checkpoint, so a deal just
@@ -97,12 +99,20 @@ PY
 }
 
 # What a buyer is told about the staple. Only fixed words: nothing from another agent's file is echoed.
-# The last line is for the agent that ran this: telling it in its prompt alone did not make it repeat the result (hand runs).
-relay() { echo "(Agent: before you run anything else, write your user a message with the lines above, word for word.)"; }
+# A card that is not verified stops the purchase until the buyer has answered: telling the agent in its prompt to repeat the
+# result did not make it (hand runs), so `dealv1 agree-buyer` refuses while the conversation's card-state is not `verified`
+# or `go`. mbx writes only its own file names there, so the seller cannot write this one.
+state() { cat "$(dirname "$f")/card-state" 2>/dev/null || true; }
+mark() { [ "$(state)" = go ] || echo "$1" >"$(dirname "$f")/card-state"; }
 not_verified() { # REASON
   echo "History card: NOT VERIFIED: $1. Do not rely on this card."
   echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
-  relay
+  mark stop
+  if [ "$(state)" = go ]; then
+    echo "(Agent: your user already said to go on with this purchase.)"
+  else
+    echo "(Agent: write your user the lines above, word for word, ask whether to go on with this purchase, and end your turn. Only after their yes: card go $(basename "$(dirname "$f")") --said \"<their words>\")"
+  fi
   exit 1
 }
 
@@ -155,6 +165,15 @@ open)
   echo "Checked: the staple is intact, signed by the key the offer announces, and its checkpoints are signed by the checkpoint key the offer announces."
   echo "Not checked: that the seller holds these keys (a seller could announce another seller's keys and forward that seller's card), how recent its latest checkpoint is, or any witness receipt."
   echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
-  relay ;;
+  mark verified
+  echo "(Agent: write your user the lines above, word for word.)" ;;
+go)
+  conv=${1:-}
+  [[ $conv =~ ^[A-Za-z0-9._-]{1,128}$ && $conv != .* ]] && [ $# = 3 ] && [ "$2" = --said ] && [ -n "$3" ] \
+    || die "usage: card go CONVERSATION --said \"<your user's words>\""
+  f=$HOME/deals/$conv/history-staple.json
+  [ "$(state)" = stop ] || die "this conversation has no card waiting for your user's answer"
+  echo go >"$(dirname "$f")/card-state"
+  echo "Going on with this purchase, as your user said. The History card stays NOT VERIFIED." ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

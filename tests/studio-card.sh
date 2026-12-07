@@ -72,7 +72,8 @@ refused() { # WHAT PATTERN: card open fails, says why, and leaves the card unver
   out=$(card open "$d/history-staple.json" 2>&1) && fail "card open accepted $1: $out"
   grep -q "NOT VERIFIED: .*$2" <<<"$out" || fail "card open, $1: $out"
   grep -q 'carries no deal counts' <<<"$out" || fail "card open, $1, does not say there are no counts: $out"
-  [[ ${out##*$'\n'} == "(Agent: "* ]] || fail "card open, $1, does not end by telling the agent to relay it: $out"
+  [[ ${out##*$'\n'} == "(Agent: "*"card go conv_1"* ]] || fail "card open, $1, does not end by telling the agent to ask: $out"
+  [ "$(cat "$d/card-state")" = stop ] || fail "card open, $1, did not stop the purchase"
   if grep -q 'Traceback\|IGNORE PREVIOUS' <<<"$out"; then fail "card open echoed a traceback or the staple's text: $out"; fi
   [ ! -e "$d/offer-check.json" ] || [ "$(marked)" = claimed ] || fail "$1 marked the card $(marked)"
 }
@@ -116,6 +117,21 @@ held "$d/history-staple.json" "$key" "$ckey";  refused "a staple with a second s
 rm "$d/history-staple.json"
 if card open "$d/history-staple.json" >/dev/null 2>&1; then fail "card open accepted a missing staple"; fi
 ok "card open refuses wrong, missing and unannounced keys, and a changed, stale, malformed or missing staple"
+
+# A card that is not verified holds the buyer's agreement until the buyer's own answer (`card go`).
+agree() { dealv1 agree-buyer conv_1 /nonexistent 50 USD --verbatim x --shop shop@agentboxnanda.org --rail x402 2>&1 || true; }
+cp "$staple" "$d/"; rm -f "$d/card-state"
+grep -q 'run card open' <<<"$(agree)" || fail "agree-buyer went on without card open: $(agree)"
+card open "$d/history-staple.json" >/dev/null 2>&1 || true
+grep -q 'NOT VERIFIED' <<<"$(agree)" || fail "agree-buyer went on past a card that is not verified: $(agree)"
+if card go conv_1 --said "" >/dev/null 2>&1; then fail "card go took no words"; fi
+card go conv_1 --said "Yes, go ahead." >/dev/null || fail "card go refused the buyer's yes"
+grep -q 'History card' <<<"$(agree)" && fail "agree-buyer still holds after card go: $(agree)"
+again=$(card open "$d/history-staple.json" 2>&1 || true)
+grep -q 'already said to go on' <<<"$again" || fail "card open asks again after card go: $again"
+[ "$(cat "$d/card-state")" = go ] || fail "a second card open took back the buyer's yes"
+ok "an unverified card holds the agreement until card go carries the buyer's words"
+rm -f "$d/history-staple.json" "$d/card-state"
 
 # An interrupt (Ctrl-C reaches the whole process group) while a card is being rebuilt leaves the previous
 # card and page as they were, and no scratch directory behind. The stub holds `standard-history card`.

@@ -103,6 +103,15 @@ agree-seller)
 agree-buyer)
   [ $# -ge 10 ] || die "usage: dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--digest D]"
   dir=$(conv_dir "$1") file=$2 minor=$3 c=$4; shift 4
+  # A seller's History card (Studio step 5, where `card` exists) is looked at before anything is agreed; one that is not
+  # verified needs the buyer's own yes (`card go`).
+  if [ -s "$dir/history-staple.json" ] && command -v card >/dev/null; then
+    case $(cat "$dir/card-state" 2>/dev/null || true) in
+      verified|go) ;;
+      stop) die "the seller's History card is NOT VERIFIED: show your user what card open printed, ask whether to go on, and end your turn; after their yes run card go ${dir##*/} --said \"<their words>\"" ;;
+      *) die "this proposal carries a History card: run card open $dir/history-staple.json first" ;;
+    esac
+  fi
   verbatim="" shop="" rail="" want_digest="" max=""
   while [ $# -gt 0 ]; do case $1 in --verbatim) verbatim=${2:?}; shift 2 ;; --shop) shop=${2:?}; shift 2 ;; --rail) rail=${2:?}; shift 2 ;; --digest) want_digest=${2:?}; shift 2 ;; --max) max=${2:?}; shift 2 ;; *) die "unknown argument $1" ;; esac; done
   whole "$minor" price; cur "$c"; need_file "$file"
