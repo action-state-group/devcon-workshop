@@ -52,6 +52,10 @@ jq -n --arg s "$SHOP" --arg r "$ref" '{action: "pay", description: "one digital 
   recourse: {rail: "x402", refundable: false}, payment_ref: $r}' > "$T/check-pay.json"
 deal buyer check --deal "$id" --input "$T/check-pay.json" > "$T/pay.check.json"
 cid=$(jq -r .check_id "$T/pay.check.json")
+# The buyer's opening named the shop's address as payee, so the pay check does not say the payee changed.
+jq -e 'all(.differences[]?; .rule != "payee_or_contact_changed")' "$T/pay.check.json" >/dev/null \
+  || fail "the pay check says the payee changed: $(jq -c .differences "$T/pay.check.json")"
+echo "== pay check verdict: $(jq -r .verdict "$T/pay.check.json")"
 case $(jq -r .verdict "$T/pay.check.json") in
   pass) ;;
   pause) jq -r .approval_text "$T/pay.check.json" > "$T/card.txt"
