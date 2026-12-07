@@ -192,7 +192,8 @@ studio_layer() {
 # Studio tiers more often than GitHub does, never less.
 studio_path() {
   case "$1" in
-    studio/* | agent/bin/mbx | agent/bin/offers | lib/trade.sh | bin/devcon8 | agent/recipes/* | \
+    studio/* | agent/bin/mbx | agent/bin/offers | agent/bin/dealv1 | agent/bin/pay-x402 | agent/bin/lightning | agent/fixtures/admission/* | \
+      lib/trade.sh | bin/devcon8 | agent/recipes/* | \
       tests/studio-* | tests/test_build_recipe.py | scripts/check.sh | .github/workflows/studio.yml) return 0 ;;
     *) return 1 ;;
   esac

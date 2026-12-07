@@ -66,6 +66,8 @@ if as buyer pay-x402 conv-2 050 "$DIGEST" "$cid" 2>/dev/null; then fail "pay-x40
 
 # The seller keeps the leg, seals what it received, then (after the sticker is sent) the delivery.
 as seller dealv1 received conv-1 "$leg" 50 0 x402.transaction "$ref" eip155:84532 >/dev/null
+if as seller dealv1 deliver conv-1 >/dev/null 2>&1; then fail "the delivery was sealed before any commit check"; fi
+as seller dealv1 check conv-1 >/dev/null
 as seller dealv1 deliver conv-1 >/dev/null
 as buyer dealv1 keep conv-1 "$T/seller/deals/conv-1/outgoing/payee-leg.json" >/dev/null
 
@@ -81,4 +83,6 @@ as seller dealv1 offer conv-3 "$bkey" 50 USD --verbatim "$SELLER_SAYS" > "$T/off
 [ "$(jq -r .deal_id "$T/offered3.json")" != "$id" ] || fail "a second sale reused the first deal"
 as buyer dealv1 agree-buyer conv-3 "$T/seller/deals/conv-3/outgoing/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail x402 >/dev/null
 [ "$(as buyer pay-x402 ref conv-3)" != "$ref" ] || fail "two conversations share one payment reference"
+# A valid record of another deal is not kept for this conversation: conv-1's seller agreement is refused in conv-3.
+if as buyer dealv1 keep conv-3 "$T/seller/deals/conv-1/outgoing/seller-agreement.json" >/dev/null 2>&1; then fail "a record of another deal was kept for conv-3"; fi
 echo "ok   simulated x402 sale on x-deal-v1: offer, both agreements, pay check, payer leg, payee leg, delivery; tampered offers refused; sealed on eip155:84532, no mainnet named"

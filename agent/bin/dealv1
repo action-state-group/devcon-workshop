@@ -13,7 +13,8 @@
 #                                                        keep the buyer's agreement, agree; writes outgoing/seller-agreement.json
 #   dealv1 received <conversation> <payer-leg.json> <amount_minor> <fee_minor> <ref-type> <ref> [network]
 #                                                        keep the buyer's payer leg, seal what you received; writes outgoing/payee-leg.json
-#   dealv1 deliver <conversation>                        after the sticker was sent: commit check, then seal the delivery
+#   dealv1 check <conversation>                          BEFORE the sticker is sent: the commit check; stops here if it does not pass
+#   dealv1 deliver <conversation>                        after the sticker was sent: seal the delivery on that passing check
 #   BUYER
 #   dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--max MINOR] [--digest OFFER_DIGEST]
 #                                                        keep the offer, check it is the one asked for, admission, your intent, agree;
@@ -50,7 +51,6 @@ admit() { # deal-dir deal-id minor currency
   printf '%s\n' "$out" >"$dir/admission.json"
   deal admit --deal "$id" --input "$dir/admission.json" >/dev/null
 }
-terms_json() { jq -nc --argjson p "$1" --arg c "$2" --arg i "$ITEM" '{item:$i, quantity:1, price_minor:$p, currency:$c}'; }
 offer_json() { # to role minor currency
   jq -n --arg to "$1" --arg role "$2" --argjson m "$3" --arg c "$4" --arg i "$ITEM" --arg pd "$(jq -r '.pack_id' "$PACK" >/dev/null; sha256sum "$PACK" | cut -d' ' -f1)" \
     --arg by "$(now_plus 1day)" --arg due "$(now_plus 1day)" --arg end "$(now_plus 2days)" \
@@ -60,15 +60,19 @@ offer_json() { # to role minor currency
 }
 # deal-id of this conversation, written when the offer was made or received.
 deal_id() { jq -r .deal_id "$1/deal.json" 2>/dev/null || die "no deal for this conversation yet"; }
+# Keep a file the other side sent, and only if it belongs to this conversation's deal: a valid record of another deal is refused.
+receive_for() { # deal-id file
+  local res; res=$(deal receive "$2") || return 1
+  [ "$(jq -r '.deal_id // empty' <<<"$res")" = "$1" ] || die "that file belongs to another deal, not this conversation's ($1): nothing was kept for it"
+  printf '%s' "$res"
+}
 
 cmd=${1:-}; shift || true
 case $cmd in
 key)
   capsulectl profile show deal | jq -r '.TrustedKeys[0]' ;;
 ref)
-  dir=$(conv_dir "${1:-}")
-  # The digits are written as the hex letters a-f: a run of digits in a payment reference reads as a phone number and the check refuses it.
-  printf '0x%s\n' "$(printf 'devcon8-simulated-x402:%s' "$1" | sha256sum | cut -d' ' -f1 | sed 'y/0123456789/abcdefabcd/')" ;;
+  "$D/agent/bin/pay-x402" ref "${1:-}" ;;
 offer)
   [ $# -ge 6 ] || die "usage: dealv1 offer <conversation> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT"
   dir=$(conv_dir "$1") bk=$2 minor=$3 c=$4; [ "$5" = --verbatim ] || die "--verbatim TEXT is required"; verbatim=$6
@@ -76,18 +80,20 @@ offer)
   [ ! -e "$dir/deal.json" ] || die "this conversation already has a deal"
   offer_json "$bk" seller "$minor" "$c" >"$dir/offer.json"
   res=$(deal offer --input "$dir/offer.json" --out "$dir/outgoing/offer.sent.json")
-  id=$(jq -r .deal_id <<<"$res"); jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/deal.json"
+  id=$(jq -r .deal_id <<<"$res")
   admit "$dir" "$id" "$minor" "$c"
   rail=x402; [ "$c" = BTC ] && rail=lightning
   jq -n --arg v "$verbatim" --argjson m "$minor" --arg i "$ITEM" \
     '{verbatim:$v, party_role:"seller", min_total_minor:$m, asked:{item:$i, quantity:1}, allowed:["offer","commit"]}' >"$dir/intent.json"
   jq -n --arg r "$rail" '{type:"purchase", who:{name:"Workshop buyer"}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
-  jq -c '{deal_id, offer, file:"'"$dir"'/outgoing/offer.sent.json"}' "$dir/deal.json" ;;
+  # Written last: a run stopped before here leaves no half-made deal, so the same command can run again.
+  jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/deal.json"
+  jq -nc --arg id "$id" --arg f "$dir/outgoing/offer.sent.json" --arg o "$(jq -r .offer <<<"$res")" '{deal_id:$id, offer:$o, file:$f}' ;;
 agree-seller)
   [ $# = 2 ] || die "usage: dealv1 agree-seller <conversation> <buyer-agreement.json>"
   dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"
-  deal receive "$2" >/dev/null || die "the buyer's agreement was not kept"
+  receive_for "$id" "$2" >/dev/null || die "the buyer's agreement was not kept"
   deal agree "$(jq -r .offer "$dir/deal.json")" --out "$dir/outgoing/seller-agreement.json" >/dev/null || die "could not agree"
   jq -nc --arg f "$dir/outgoing/seller-agreement.json" '{agreed:true, file:$f}' ;;
 agree-buyer)
@@ -113,20 +119,20 @@ agree-buyer)
   [ -z "$want_digest" ] || [ "$want_digest" = "$offer" ] || die "the offer file's digest is not the one the proposal named"
   res=$(deal receive "$file") || die "the offer was not kept"
   id=$(jq -r .deal_id <<<"$res")
-  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/deal.json"
   admit "$dir" "$id" "$minor" "$c"
   jq -n --arg v "$verbatim" --argjson m "$max" --arg i "$ITEM" '{verbatim:$v, asked:{item:$i, quantity:1}, max_total_minor:$m, allowed:["pay"]}' >"$dir/intent.json"
   jq -n --arg s "$shop" --arg r "$rail" '{type:"purchase", who:{name:"Workshop shop", relay_address:$s}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
   deal agree "$offer" --out "$dir/outgoing/buyer-agreement.json" >/dev/null || die "could not agree"
+  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/deal.json"
   jq -nc --arg id "$id" --arg f "$dir/outgoing/buyer-agreement.json" '{deal_id:$id, agreed:true, file:$f}' ;;
 keep)
   [ $# = 2 ] || die "usage: dealv1 keep <conversation> <file>"
-  conv_dir "$1" >/dev/null; need_file "$2"; deal receive "$2" | jq -c '{record, record_type}' ;;
+  dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"; receive_for "$id" "$2" | jq -c '{record, record_type}' ;;
 received)
   [ $# -ge 6 ] || die "usage: dealv1 received <conversation> <payer-leg.json> <amount_minor> <fee_minor> <ref-type> <ref> [network]"
   dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"; amount=$3 fee=$4 rtype=$5 ref=$6 net=${7:-}
-  deal receive "$2" >/dev/null || die "the payer leg was not kept"
+  receive_for "$id" "$2" >/dev/null || die "the payer leg was not kept"
   flags=(--payment-ref-type "$rtype" --payment-ref "$ref"); [ -z "$net" ] || flags+=(--payment-ref-network "$net")
   if [ "$rtype" = ln.payment_hash ]; then
     # A Lightning payment is sealed with its proof: the preimage `lightning receive` kept in the 0600 transaction file goes to
@@ -140,12 +146,17 @@ received)
       || die "could not seal what you received"
   fi
   jq -nc --arg f "$dir/outgoing/payee-leg.json" '{received:true, file:$f}' ;;
-deliver)
+check)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
   jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
   chk=$(deal check --deal "$id" --input "$dir/commit.json")
-  [ "$(jq -r .proceed <<<"$chk")" = true ] || { jq -c . <<<"$chk"; die "the commit check did not pass"; }
-  deal perform --deal "$id" --act deliver --check "$(jq -r .check_id <<<"$chk")" --observed other --out "$dir/outgoing/perform.json" >/dev/null \
+  [ "$(jq -r .proceed <<<"$chk")" = true ] || { jq -c . <<<"$chk"; die "the commit check did not pass: do not send the sticker"; }
+  jq -c '{check_id}' <<<"$chk" >"$dir/commit-check.json"
+  jq -nc '{proceed:true}' ;;
+deliver)
+  dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
+  [ -s "$dir/commit-check.json" ] || die "no passing commit check for this conversation: run dealv1 check before the sticker is sent"
+  deal perform --deal "$id" --act deliver --check "$(jq -r .check_id "$dir/commit-check.json")" --observed other --out "$dir/outgoing/perform.json" >/dev/null \
     || die "could not seal the delivery"
   jq -nc '{delivered:true}' ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;

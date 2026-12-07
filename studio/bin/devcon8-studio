@@ -36,6 +36,8 @@ if [ "${1:-}" = replay ]; then
     n=$(XDG_CONFIG_HOME=$home/seller capsulectl --profile deal deal list --json 2>/dev/null | jq '[.[] | select(.kind == "deal")] | length' 2>/dev/null) || true
     n=${n:-0}
     [ "$n" -ge 10 ] || { echo "devcon8-studio: $home holds $n past sales, not ten; delete $home and run devcon8-studio replay again" >&2; exit 1; }
+    [ -d "$home/referee" ] && [ -d "$home/buyer" ] && [ -s "$home/disputable" ] \
+      || { echo "devcon8-studio: $home is from an older replay (no buyer, referee or disputed-sale record); delete $home and run devcon8-studio replay again" >&2; exit 1; }
     echo "The ten sample sticker sales are already in $home/seller; nothing to do."
     exit 0
   fi

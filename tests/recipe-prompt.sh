@@ -68,7 +68,7 @@ for mode in "$lexe" "$sim" "$buyer"; do
   for s in 'deal open' 'deal sale' '--records typed' 'payment_received' 'buyer-terms.json' 'settle.json' 'x-deal-v0'; do
     has "$mode" "$s" && fail "a prompt still teaches the x-deal-v0 flow: $s"
   done
-  for s in 'dealv1 offer' 'dealv1 agree-buyer' 'dealv1 received' 'dealv1 deliver' 'payer-leg.json' 'payee-leg.json' 'seller-agreement.json'; do
+  for s in 'dealv1 offer' 'dealv1 agree-buyer' 'dealv1 received' 'dealv1 check' 'dealv1 deliver' 'payer-leg.json' 'payee-leg.json' 'seller-agreement.json'; do
     has "$mode" "$s" || fail "a prompt lacks the x-deal-v1 step: $s"
   done
 done

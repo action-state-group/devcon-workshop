@@ -38,14 +38,25 @@ row=paid_as_agreed
 D=/opt/devcon8
 [ ! -x "$D/bin/capsulectl-deal" ] || capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
 out=$HOME/studio/rulings/$deal
-[ ! -e "$out" ] || die "$out exists: a deal is ruled on once. To look again, read what is in it."
+# A ruling is sealed once. A run that stopped after sealing it (a party's store did not take it) is finished by running the command again:
+# it keeps the sealed ruling and only gives it to the parties who do not hold it yet.
+resume=0
+if [ -e "$out" ]; then
+  [ -s "$out/result.json" ] || die "$out exists but holds no sealed ruling: move it aside and run again"
+  resume=1
+fi
 mkdir -p "$out"
 # A run that fails before anything is sealed leaves nothing behind, so the corrected command can run again.
-sealed=0
+sealed=$resume
 trap '[ "$sealed" = 1 ] || rm -rf "$out"' EXIT
 side() { local home=$1; shift; XDG_CONFIG_HOME=$home capsulectl --profile deal deal "$@"; }
 
 # The dispute must be about the payment row, and both stores must hold the deal: nothing is sealed before these pass.
+# The dispute that is sent is the one `dispute` wrote for this deal: a file of another deal is refused before anything is written.
+if [ -s "$HOME/studio/disputes/$deal.json" ]; then
+  [ "$(jq -r '.dispute_file // empty' "$HOME/studio/disputes/$deal.json")" = "$dispute" ] \
+    || die "$dispute is not the dispute written for $deal (see $HOME/studio/disputes/$deal.json)"
+fi
 disputed_row=$(jq -r '.row // empty' "$HOME/studio/disputes/$deal.json" 2>/dev/null || true)
 [ -z "$disputed_row" ] || [ "$disputed_row" = "$row" ] || die "this referee rules on the payment row only ($row), not $disputed_row"
 for who in buyer seller; do
@@ -53,30 +64,40 @@ for who in buyer seller; do
   side "$home" list --json 2>/dev/null | jq -e --arg d "$deal" 'any(.[]; .deal_id == $d)' >/dev/null || die "the $who's store ($home) does not hold $deal"
 done
 
-# 1. The seller takes the dispute; each side checkpoints, so its report reads at once.
-side "$seller" receive "$dispute" >/dev/null || die "the seller's store did not take the dispute"
-for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
+if [ "$resume" = 0 ]; then
+  # 1. The seller takes the dispute; each side checkpoints, so its report reads at once.
+  side "$seller" receive "$dispute" >/dev/null || die "the seller's store did not take the dispute"
+  for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
 
-# 2. The fixed rule, read from the buyer's own record of its check on the row; then the copy each side writes for the referee.
-case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .check') in
-failed) value=not_met against=seller ;;
-passed) value=met against=none ;;
-*) die "the buyer's check on $row neither failed nor passed, so there is nothing to rule on" ;;
-esac
+  # 2. The fixed rule, read from the buyer's own record of its check on the row; then the copy each side writes for the referee.
+  case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .check') in
+  failed) value=not_met against=seller ;;
+  passed) value=met against=none ;;
+  *) die "the buyer's check on $row neither failed nor passed, so there is nothing to rule on" ;;
+  esac
+  for who in buyer seller; do
+    home=$buyer; [ "$who" = seller ] && home=$seller
+    side "$home" report --deal "$deal" --share adjudicator --to "$name" --bundle "$out/$who-copy.json" >/dev/null \
+      || die "the $who's copy for the referee could not be written"
+  done
+
+  # 3. One ruling, then both parties keep it.
+  ruling=$(side "$referee" ruling --deal "$deal" --row "$row" --value "$value" --against "$against" --final \
+    --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
+    || die "the referee's store did not take the ruling"
+  jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json"
+  sealed=1
+else
+  value=$(jq -r .value "$out/result.json") against=$(jq -r .against "$out/result.json")
+  ruling=$(jq -c '{ruling:.ruling}' "$out/result.json")
+fi
+# A party that already holds the ruling (a rerun) refuses it a second time: what counts is that its report shows the ruling.
 for who in buyer seller; do
   home=$buyer; [ "$who" = seller ] && home=$seller
-  side "$home" report --deal "$deal" --share adjudicator --to "$name" --bundle "$out/$who-copy.json" >/dev/null \
-    || die "the $who's copy for the referee could not be written"
+  side "$home" receive "$out/ruling.json" >/dev/null 2>&1 || true
+  side "$home" tick --now >/dev/null
+  side "$home" report --deal "$deal" | jq -e --arg r "$row" 'any(.report.rows[]; .id == $r and .ruling != null)' >/dev/null \
+    || die "the $who's store does not hold the ruling (the referee's does): run the same command again"
 done
-
-# 3. One ruling, then both parties keep it.
-ruling=$(side "$referee" ruling --deal "$deal" --row "$row" --value "$value" --against "$against" --final \
-  --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
-  || die "the referee's store did not take the ruling"
-sealed=1
-side "$buyer" receive "$out/ruling.json" >/dev/null || die "the buyer's store did not take the ruling (the referee's did)"
-side "$seller" receive "$out/ruling.json" >/dev/null || die "the seller's store did not take the ruling (the referee's did)"
-side "$buyer" tick --now >/dev/null
-side "$seller" tick --now >/dev/null
 jq -nc --arg deal "$deal" --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" --arg dir "$out" \
   '{deal:$deal, value:$v, against:$a, ruling:$r, files:$dir}'

@@ -135,12 +135,14 @@ def search_nanda(q):
     """The Index candidates for the buyer's words plus the workshop seller listing. A query that fails (network,
     bad reply) costs only itself; the source is down only when every query asked failed. merge() keeps one row per seller."""
     queries = list(dict.fromkeys([q, SELLER_LISTING_QUERY]))
-    found, failed = [], 0
+    found, failed, seen = [], 0, 0  # seen: Index results already read, so a later query's ranks follow on from them
     for query in queries:
         listing = query == SELLER_LISTING_QUERY
         try:
             r = get(INDEX + "/agentic-search?q=" + urllib.parse.quote(query) + "&limit=" + str(LISTING_LIMIT if listing else 10))
-            got = [c for i, e in enumerate(r.get("candidates") or []) if (c := safe_candidate(e, "NANDA Index", len(found) + i))]
+            raw = r.get("candidates") or []
+            got = [c for i, e in enumerate(raw) if (c := safe_candidate(e, "NANDA Index", seen + i))]
+            seen += len(raw)
         except Exception:
             failed += 1
             continue

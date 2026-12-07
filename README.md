@@ -333,6 +333,7 @@ without the models, mesh-llm and its plugins, and S08.
 
 - **Works** (run on the 2026-11-04 tag; `brain claude|codex` and `nanda` need a login or email code and were not run on it): `doctor`, `go-seal`, and `s02` (it serves on port 8080, so add `-p 127.0.0.1:8080:8080` to the run line to open it). `trade` starts only after `nanda`. `devcon8 wallet` and `trade --pay lexe` need `latest`: this tag answers `wallet` with "your node is not running", so use it for the simulated trade only.
 - **Does not work:** `join` (it accepts an invite, then fails with `cat: /opt/devcon8/mesh/capsules.version: No such file or directory`), `node`, `wallet` ("your node is not running"), `s08` (`/opt/devcon8/lib/s08.sh: No such file or directory`), `brain mesh` (not offered), and the console on port 3141.
+- **Not for the x-deal-v1 trade.** Its `devcon8 trade` is the older one: it does not write the x-deal-v1 deal format that `latest` writes, so a trade between it and a `latest` container does not complete. Run both sides on the same, newer image.
 - It is a derived tag of v4 (not rebuilt by CI) and does not move with `latest`. On Nov 4 its `devcon8 trade` script is the same as `latest`'s (auto mode, `DEVCON8_GOOSE_MODE`, goose run as a child for Ctrl-C); a later `latest` may get fixes it lacks.
 
 ### `devcon8 brain claude|codex`: what goose thinks with
@@ -544,14 +545,15 @@ One tab-separated line per deal (for example `deal-a47d93d583649482	deal	closed	
 **2. Deal or sale.** A seller has one `sale-...` for each listing and one `deal-...` for each buyer. A buyer has a `deal-...`.
 A receipt takes only a `deal-...` id; `deal report` refuses a `sale-...` id.
 
-**3. One receipt, by id.** Inside the container write it, then from your Mac terminal copy it out and open it:
+**3. One receipt, by id.** A deal made by this version is an x-deal-v1 deal. Its receipt is the report's JSON: one row per thing owed,
+with what was owed, what was paid and whether the pay check passed. There is no rendered page for x-deal-v1 deals yet (`deal report --html`
+refuses them; it still works on a deal made by an older image). From your Mac terminal, save it and read it:
 
-    capsulectl --profile deal deal report --deal <deal id> --html ~/receipt.html
-    docker cp devcon8:/home/participant/receipt.html . && open receipt.html
+    docker exec devcon8 bash -lc 'capsulectl --profile deal deal report --deal <deal id>' > receipt.json && jq .report receipt.json
 
-**4. The latest closed deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal` and state is `closed`):
+**4. The latest deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal`):
 
-    docker exec devcon8 bash -lc 'id=$(capsulectl --profile deal deal list | awk "\$2==\"deal\" && \$3==\"closed\"{i=\$1} END{print i}"); capsulectl --profile deal deal report --deal "$id" --html ~/receipt.html >/dev/null' && docker cp devcon8:/home/participant/receipt.html . && open receipt.html
+    docker exec devcon8 bash -lc 'id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id"); capsulectl --profile deal deal report --deal "$id"' > receipt.json && jq .report receipt.json
 
 The deals themselves are in `~/.local/share/capsule-deal` and the files in `~/deals/` inside each container (the buyer's `sticker.png` is there).
 

@@ -91,6 +91,7 @@ home seller
 "$D/agent/bin/lightning" receive "$CONV" "$HASH" > receive.out
 [ "$(jq -r .received receive.out)" = true ] || { cat receive.out; fail "lightning receive"; }
 dealv1 received "$CONV" "$buyer_home/deals/$CONV/outgoing/payer-leg.json" "$(jq -r .credited_msat receive.out)" "$(jq -r .fee_msat receive.out)" ln.payment_hash "$HASH" >/dev/null
+dealv1 check "$CONV" >/dev/null
 dealv1 deliver "$CONV" >/dev/null
 home buyer; dealv1 keep "$CONV" "$T/seller/deals/$CONV/outgoing/payee-leg.json" >/dev/null
 

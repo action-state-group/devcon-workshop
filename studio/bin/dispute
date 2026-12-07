@@ -20,7 +20,12 @@ D=/opt/devcon8
 if [ "${1:-}" = sale ]; then
   S=$HOME/studio/replay/seller
   [ -d "$S" ] || die "no replayed sales: leave this session, run devcon8-studio replay, then start again"
-  # The sale to dispute is the replay's trade 7, the one whose paid_as_agreed row the two sides read differently.
+  # The sale to dispute is the replay's trade 7, the one whose paid_as_agreed row the two sides read differently: the id the replay
+  # printed when it seeded (a later ruled sale is never taken for it).
+  if [ -s "$HOME/studio/replay/disputable" ]; then
+    d=$(cat "$HOME/studio/replay/disputable")
+    [[ $d =~ ^deal-[0-9a-f]{16}$ ]] && { echo "$d"; exit 0; }
+  fi
   for d in $(XDG_CONFIG_HOME=$S capsulectl --profile deal deal list --json | jq -r '.[] | select(.kind == "deal") | .deal_id'); do
     if XDG_CONFIG_HOME=$S capsulectl --profile deal deal report --deal "$d" \
       | jq -e 'any(.report.rows[]; .id == "paid_as_agreed" and (.status == "in_disagreement" or .status == "in_dispute" or .status == "ruled"))' >/dev/null; then echo "$d"; exit 0; fi

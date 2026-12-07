@@ -9,9 +9,7 @@ mkdir -p "$T/bin" "$T/home/deals/c1" "$T/home/deals/c2"
 for c in c1 c2; do echo '{"deal_id":"deal-0123456789abcdef"}' > "$T/home/deals/$c/deal.json"; done
 # shellcheck disable=SC2016 # the stand-in script is meant to be literal
 printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --out ] && echo "{}" > "$2"; shift; done\n' > "$T/bin/capsulectl"; chmod +x "$T/bin/capsulectl"
-mkdir -p "$T/opt/agent/fixtures/x402"; : > "$T/opt/agent/fixtures/x402/settle.json"
-# pay-x402 copies the fixture from /opt/devcon8; run a copy that looks in this scratch tree instead.
-sed "s#/opt/devcon8#$T/opt#" "$here/../agent/bin/pay-x402" > "$T/pay-x402"; chmod +x "$T/pay-x402"
+cp "$here/../agent/bin/pay-x402" "$T/pay-x402"; chmod +x "$T/pay-x402"
 D=$(printf 'ab%.0s' $(seq 32))
 C=$(printf 'cd%.0s' $(seq 32))
 pay() { HOME=$T/home PATH=$T/bin:$PATH "$T/pay-x402" "$@" 2>&1; }

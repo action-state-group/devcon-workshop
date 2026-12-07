@@ -37,8 +37,13 @@ ok "both stores say: $b"
 # An agent in the live profile is not told where the replayed sale is: the command finds it.
 [ "$(dispute show "$deal")" = "$b" ] || fail "dispute show with no --store does not find the replayed sale: $(dispute show "$deal" 2>&1)"
 ok "no --store needed: the same sentence"
-if referee rule "$deal" --buyer "$S/buyer" --seller "$S/seller" 2>/dev/null; then fail "a second ruling was sealed"; fi
-ok "a second ruling is refused"
+# Running it again seals no second ruling: it reports the one sealed (a run stopped after sealing is finished this way).
+again=$(referee rule "$deal" --buyer "$S/buyer" --seller "$S/seller" 2>/dev/null) || fail "running the referee again failed"
+[ "$(jq -r .ruling <<<"$again")" = "$(jq -r .ruling <<<"$r")" ] || fail "running the referee again sealed another ruling: $again"
+ok "a second run seals no second ruling"
+# A dispute file that is not the one `dispute` wrote for this deal is refused.
+if referee rule "$deal" --buyer "$S/buyer" --seller "$S/seller" --dispute "$HOME/not-the-dispute.json" 2>/dev/null; then fail "a dispute file that was not written for this deal was accepted"; fi
+ok "another dispute file is refused"
 
 for who in buyer seller; do
   c=$(XDG_CONFIG_HOME=$S/$who card make --fresh "$who" 2>"$work/$who.err") || { cat "$work/$who.err" >&2; fail "card make ($who)"; }

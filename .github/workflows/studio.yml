@@ -10,6 +10,10 @@ on:
       - studio/**
       - agent/bin/mbx
       - agent/bin/offers
+      - agent/bin/dealv1
+      - agent/bin/pay-x402
+      - agent/bin/lightning
+      - agent/fixtures/admission/**
       - lib/trade.sh
       - bin/devcon8
       - agent/recipes/**

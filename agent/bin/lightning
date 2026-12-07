@@ -4,7 +4,7 @@
 Used only in a `devcon8 trade --pay lexe` run. It talks to your own Lexe wallet through the lexe-sidecar
 that `devcon8 wallet` and `devcon8 trade --pay lexe` run on this container (no mesh-llm node), and
 enforces the caps you set with `devcon8 lightning`; the agent cannot raise them. It never prints a payment's preimage or a BOLT11 invoice. The seller's
-received preimage, the proof the payment settled, is kept only in the 0600 file `deal note` seals
+received preimage, the proof the payment settled, is kept only in the 0600 file `deal settle` seals
 it from (Steven: seal the preimage, not the BOLT11); the buyer's is not kept.
 
   lightning invoice <conversation>
@@ -25,7 +25,7 @@ it from (Steven: seal the preimage, not the BOLT11); the buyer's is not kept.
   lightning caps
       show your caps and what this container has paid so far
 """
-import contextlib, datetime, decimal, fcntl, hashlib, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import contextlib, datetime, decimal, fcntl, hashlib, json, math, os, re, shlex, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 HOME = os.path.expanduser("~")
 ST = os.path.join(HOME, ".devcon8")
@@ -526,11 +526,16 @@ def cmd_pay(conv, msat, digest, check):
                         "--out", os.path.join(out, "payer-leg-failed.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if status != "succeeded":
         die(f"the payment did not succeed (status {status}); nothing to accept with. {'Nothing was paid.' if status == 'failed' else 'Look at devcon8 wallet.'}")
-    r = subprocess.run(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--check", check, "--status", "settled",
-                        "--routing-fee", str(int(tx.get("fee_msat", 0))), "--out", leg], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    if r.returncode:
-        die("the payment SUCCEEDED but your payer leg was not sealed: " + r.stderr.strip()[:300] + ". Do not pay again; run the same settle command by hand: deal settle --deal " + deal_id + " --check " + check + " --status settled --out " + leg)
+    # The result is kept before the leg is sealed: a rerun then refuses ("already paid") instead of sending again, and the
+    # leg can be sealed from what was really paid.
     write_private(os.path.join(out, "payment.json"), paid)
+    fee = str(int(tx.get("fee_msat", 0)))
+    r = subprocess.run(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--check", check, "--status", "settled",
+                        "--routing-fee", fee, "--out", leg], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode:
+        die("the payment SUCCEEDED but your payer leg was not sealed: " + r.stderr.strip()[:300] + ". Do not pay again; seal the leg by hand: "
+            + shlex.join(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--check", check, "--status", "settled",
+                          "--routing-fee", fee, "--out", leg]))
     print(f"REAL Lightning payment of {amount_of(amount)} (fee {paid['fee_msat']} msat), bitcoin mainnet.", file=sys.stderr)
     print(json.dumps({"paid": True, "amount_msat": amount, "fee_msat": paid["fee_msat"], "payment_hash": h, "paid_node": inv.get("payee"),
                       "payer_leg": leg, "payment": os.path.join(out, "payment.json")}))
