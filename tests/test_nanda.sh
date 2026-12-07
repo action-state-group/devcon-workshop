@@ -115,7 +115,8 @@ try:
     drain(0.2)
     if child.poll() != 0:
         sys.exit("exit %s: %r" % (child.poll(), bytes(seen)))
-    if b"123456" in seen:
+    out.seek(0)
+    if b"123456" in seen or b"123456" in out.read():
         sys.exit("the code was echoed: %r" % bytes(seen))
     if b"code from that email: \r\n" not in seen:
         sys.exit("no newline after the code: %r" % bytes(seen))
