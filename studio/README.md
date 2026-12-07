@@ -192,7 +192,7 @@ In each container (seller and buyer), press Ctrl-C once and say:
 This waits for the next checkpoint, up to seven minutes (about 5 minutes in the run). Expect the seller's card to count
 11 provided and the buyer's 1 bought. Both read "we couldn't tell", because these deals have no Result.
 
-To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so `card open` prints: `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`. The buyer's goose then asks whether to go on, and agrees to nothing until you answer, for example `Yes, go ahead.`
+To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so `card open` prints: `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`. Bought by address, the card cannot be checked, so the buyer's goose shows you that and asks whether to go on. It does not agree to the offer until you answer, for example `Yes, go ahead.`
 
 To see it verified, publish the seller's offer with the card (`devcon8 nanda offer --history`, after `card staple`), and have the buyer's goose find and pick that offer (`offers find`, then `offers pick`) before it buys. Expect (not seen in a hand-run): `History card: VERIFIED against the seller's offer.`
 

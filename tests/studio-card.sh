@@ -72,8 +72,10 @@ refused() { # WHAT PATTERN: card open fails, says why, and leaves the card unver
   out=$(card open "$d/history-staple.json" 2>&1) && fail "card open accepted $1: $out"
   grep -q "NOT VERIFIED: .*$2" <<<"$out" || fail "card open, $1: $out"
   grep -q 'carries no deal counts' <<<"$out" || fail "card open, $1, does not say there are no counts: $out"
-  [[ ${out##*$'\n'} == "(Agent: "*"card go conv_1"* ]] || fail "card open, $1, does not end by telling the agent to ask: $out"
-  [ "$(cat "$d/card-state")" = stop ] || fail "card open, $1, did not stop the purchase"
+  local want="card go conv_1" held=stop
+  if [ -e "$d/offer-check.json" ]; then want="agree to nothing" held=refused; fi
+  [[ ${out##*$'\n'} == "(Agent: "*"$want"* ]] || fail "card open, $1, does not end with \"$want\": $out"
+  [ "$(cat "$d/card-state")" = "$held" ] || fail "card open, $1, left the purchase $(cat "$d/card-state"), not $held"
   if grep -q 'Traceback\|IGNORE PREVIOUS' <<<"$out"; then fail "card open echoed a traceback or the staple's text: $out"; fi
   [ ! -e "$d/offer-check.json" ] || [ "$(marked)" = claimed ] || fail "$1 marked the card $(marked)"
 }
@@ -121,6 +123,11 @@ ok "card open refuses wrong, missing and unannounced keys, and a changed, stale,
 # A card that is not verified holds the buyer's agreement until the buyer's own answer (`card go`).
 agree() { dealv1 agree-buyer conv_1 /nonexistent 50 USD --verbatim x --shop shop@agentboxnanda.org --rail x402 2>&1 || true; }
 cp "$staple" "$d/"; rm -f "$d/card-state"
+echo '{"history":"claimed"}' >"$d/offer-check.json"
+card open "$d/history-staple.json" >/dev/null 2>&1 || true
+grep -q 'payment is refused' <<<"$(agree)" || fail "agree-buyer went on where payment is refused: $(agree)"
+if card go conv_1 --said "Yes." >/dev/null 2>&1; then fail "card go opened a purchase that cannot be paid"; fi
+rm -f "$d/offer-check.json" "$d/card-state"
 grep -q 'run card open' <<<"$(agree)" || fail "agree-buyer went on without card open: $(agree)"
 card open "$d/history-staple.json" >/dev/null 2>&1 || true
 grep -q 'NOT VERIFIED' <<<"$(agree)" || fail "agree-buyer went on past a card that is not verified: $(agree)"

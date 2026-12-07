@@ -25,8 +25,8 @@
     proposal). The staple carries no deal counts. Staple it only when your user asked you to, or when your published offer announces a History card (`nanda offer --history`): then every proposal carries it.
   - When `mbx wait` shows a proposal with `history-staple.json` among its `files`, run `card open <that path>` and copy
     all of what it prints into your reply, word for word: your user does not see tool output. It says VERIFIED only
-    against the keys of the offer they picked; otherwise it says NOT VERIFIED and why, and you stop for your user's
-    answer before you agree to anything (`dealv1 agree-buyer` refuses until then). It draws no page.
+    against the keys of the offer they picked; otherwise it says NOT VERIFIED and why, and then you agree to nothing
+    until your user has answered, or at all where it says payment is refused (`dealv1 agree-buyer` enforces both). It draws no page.
   DISPUTES. Your user, as a buyer, may say that what they bought was not what was offered and ask you to
   dispute it:
   - Find the deal they mean (`capsulectl --profile deal deal list`; for a past sale from the replay, list it with

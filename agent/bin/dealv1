@@ -108,6 +108,7 @@ agree-buyer)
   if [ -s "$dir/history-staple.json" ] && command -v card >/dev/null; then
     case $(cat "$dir/card-state" 2>/dev/null || true) in
       verified|go) ;;
+      refused) die "payment is refused for the seller's History card: agree to nothing, tell your user, and decline" ;;
       stop) die "the seller's History card is NOT VERIFIED: show your user what card open printed, ask whether to go on, and end your turn; after their yes run card go ${dir##*/} --said \"<their words>\"" ;;
       *) die "this proposal carries a History card: run card open $dir/history-staple.json first" ;;
     esac

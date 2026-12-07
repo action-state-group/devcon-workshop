@@ -107,6 +107,14 @@ mark() { [ "$(state)" = go ] || echo "$1" >"$(dirname "$f")/card-state"; }
 not_verified() { # REASON
   echo "History card: NOT VERIFIED: $1. Do not rely on this card."
   echo "A history_card/2 staple carries no deal counts, so it says nothing about how the seller's past deals went."
+  # With an offer picked that announces a card (or a mismatch), the pay commands refuse: asking to go on would end in
+  # a deal that cannot be paid.
+  if jq -e '.history == "claimed" or any(.[]; . == "mismatch")' "$(dirname "$f")/offer-check.json" >/dev/null 2>&1; then
+    echo refused >"$(dirname "$f")/card-state"
+    echo "Payment is refused for this card."
+    echo "(Agent: write your user the lines above, word for word, agree to nothing, decline, and offer to stop or to pick another offer.)"
+    exit 1
+  fi
   mark stop
   if [ "$(state)" = go ]; then
     echo "(Agent: your user already said to go on with this purchase.)"
