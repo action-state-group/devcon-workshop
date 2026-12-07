@@ -38,3 +38,13 @@ echo '{"item":"claimed","price":"verified","rail":"verified","history":"verified
 pay c2 50 "$D" "$C" >/dev/null || { echo "FAIL refused a proposal that matches"; exit 1; }
 [ -s "$T/home/deals/c2/outgoing/payer-leg.json" ] || { echo "FAIL no payer leg after a match"; exit 1; }
 echo "ok   pay-x402 pays when nothing mismatches"
+
+# `dealv1 check --price` puts the price your user named into the commit check, as the amount and in the terms. A stand-in
+# capsulectl keeps the JSON it was given.
+mkdir -p "$T/check-bin"
+# shellcheck disable=SC2016 # the stand-in script is meant to be literal
+printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --input ] && cp "$2" "$HOME/given.json"; shift; done\necho "{\\"proceed\\":true,\\"check_id\\":\\"c\\"}"\n' > "$T/check-bin/capsulectl"; chmod +x "$T/check-bin/capsulectl"
+HOME="$T/home" PATH="$T/check-bin:$PATH" "$here/../agent/bin/dealv1" check c1 --price 60 USD >/dev/null || { echo "FAIL dealv1 check --price"; exit 1; }
+jq -e '.action == "commit" and .amount_minor == 60 and .terms.price_minor == 60 and .terms.currency == "USD"' "$T/home/given.json" >/dev/null \
+  || { echo "FAIL the commit check lacks the price named: $(cat "$T/home/given.json")"; exit 1; }
+echo "ok   dealv1 check --price carries the price into the commit check"

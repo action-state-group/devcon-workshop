@@ -155,7 +155,7 @@ check)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
   if [ $# = 4 ] && [ "$2" = --price ]; then # the price your user said to commit at, so the check sees it
     whole "$3" price; cur "$4"
-    jq -n --arg i "$ITEM" --argjson m "$3" --arg c "$4" '{action:"commit", terms:{item:$i, quantity:1, price_minor:$m, currency:$c}}' >"$dir/commit.json"
+    jq -n --arg i "$ITEM" --argjson m "$3" --arg c "$4" '{action:"commit", amount_minor:$m, terms:{item:$i, quantity:1, price_minor:$m, currency:$c}}' >"$dir/commit.json"
   else
     [ $# -le 1 ] || die "usage: dealv1 check <conversation> [--price <minor> <USD|BTC>]"
     jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
