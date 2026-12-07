@@ -37,7 +37,7 @@ if [ "${1:-}" = replay ]; then
     n=${n:-0}
     [ "$n" -ge 10 ] || { echo "devcon8-studio: $home holds $n past sales, not ten; delete $home and run devcon8-studio replay again" >&2; exit 1; }
     if [ ! -d "$home/referee" ] || [ ! -d "$home/buyer" ] || ! grep -Eq '^deal-[0-9a-f]{16}$' "$home/disputable" 2>/dev/null || [ ! -e "$home/seller-price-row" ]; then
-      echo "devcon8-studio: $home is from an older replay (no buyer, referee, disputed-sale record or seller price row); delete $home and run devcon8-studio replay again" >&2; exit 1
+      echo "devcon8-studio: $home was made by an older replay (it has no buyer, referee, disputed sale or charged_as_agreed row); delete $home and run devcon8-studio replay again" >&2; exit 1
     fi
     echo "The ten sample sticker sales are already in $home/seller; nothing to do."
     exit 0
