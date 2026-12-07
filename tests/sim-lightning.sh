@@ -108,8 +108,8 @@ deal note --deal "$id" --kind approval --check "$cid2" --choice proceed --said "
 sends=$(grep -Evc "inspect|health" "$T/wallet.log" || true)
 if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid2" >/dev/null 2>&1; then fail "a payment left on a check approved for another invoice"; fi
 [ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called for a check approved for another invoice"
-# A reservation of this invoice that is in flight is not taken over, and a refused second call does not release it.
-jq -n --arg h "$HASH" --argjson now "$(( $(date +%s) * 1000 ))" '{($h): {conversation: "conv-ln", status: "reserved", reserved_msat: 500000, spent_msat: 0, at: "2026-01-01T00:00:00Z", at_ms: $now, owner: "first-call"}}' > "$HOME/.devcon8/lightning-spent.json"
+# A reservation of this invoice, in flight or left by a stopped run (an old one here), is never taken over, and a refused second call does not release it.
+jq -n --arg h "$HASH" --argjson now 1 '{($h): {conversation: "conv-ln", status: "reserved", reserved_msat: 500000, spent_msat: 0, at: "2026-01-01T00:00:00Z", at_ms: $now, owner: "first-call"}}' > "$HOME/.devcon8/lightning-spent.json"
 if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" >/dev/null 2>&1; then fail "a second call paid an invoice already in flight"; fi
 [ "$(jq -r --arg h "$HASH" '.[$h].owner' "$HOME/.devcon8/lightning-spent.json")" = first-call ] || fail "a refused second call released the first call's reservation"
 rm -f "$HOME/.devcon8/lightning-spent.json"

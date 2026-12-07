@@ -13,7 +13,7 @@
 #                                                        keep the buyer's agreement, agree; writes outgoing/seller-agreement.json
 #   dealv1 received <conversation> <payer-leg.json> <amount_minor> <fee_minor> <ref-type> <ref> [network]
 #                                                        keep the buyer's payer leg, seal what you received; writes outgoing/payee-leg.json
-#   dealv1 check <conversation>                          BEFORE the sticker is sent: the commit check; stops here if it does not pass
+#   dealv1 check <conversation> [--price MINOR CUR]      BEFORE the sticker is sent: the commit check; stops here if it does not pass
 #   dealv1 deliver <conversation>                        after the sticker was sent: seal the delivery on that passing check
 #   BUYER
 #   dealv1 agree-buyer <conversation> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--max MINOR] [--digest OFFER_DIGEST]
@@ -153,7 +153,13 @@ received)
   jq -nc --arg f "$dir/outgoing/payee-leg.json" '{received:true, file:$f}' ;;
 check)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
-  jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
+  if [ $# = 4 ] && [ "$2" = --price ]; then # the price your user said to commit at, so the check sees it
+    whole "$3" price; cur "$4"
+    jq -n --arg i "$ITEM" --argjson m "$3" --arg c "$4" '{action:"commit", terms:{item:$i, quantity:1, price_minor:$m, currency:$c}}' >"$dir/commit.json"
+  else
+    [ $# -le 1 ] || die "usage: dealv1 check <conversation> [--price <minor> <USD|BTC>]"
+    jq -n --arg i "$ITEM" '{action:"commit", terms:{item:$i, quantity:1}}' >"$dir/commit.json"
+  fi
   chk=$(deal check --deal "$id" --input "$dir/commit.json")
   jq -c '{check_id}' <<<"$chk" >"$dir/commit-check.json"
   # A pause is not a pass: nothing is sent until your user approves it and the approval note says proceed (the generic approval

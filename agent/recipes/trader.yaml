@@ -136,7 +136,7 @@ prompt: |
      <payment_hash>`; only if it says `"received": true`, seal what you received: `dealv1 received <conversation>
      ~/deals/<conversation>/payer-leg.json <credited_msat> <fee_msat> ln.payment_hash <payment_hash>`.{% else %}Seal what you received: `dealv1 received <conversation>
      ~/deals/<conversation>/payer-leg.json 50 0 x402.transaction "$(pay-x402 ref <conversation>)" eip155:84532`.{% endif %}
-  4. Deliver: first run the commit check, `dealv1 check <conversation>`. If it does not say `"proceed": true`, send nothing and
+  4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If it does not say `"proceed": true`, send nothing and
      tell your user why. When it paused, show your user its card and seal their answer as the approval step says; only when that
      says `"proceed": true` is the check passed (do not run `dealv1 check` again: `dealv1 deliver` uses the check it saved). If
      they say no, hold. Only then `mbx deliver <conversation> <deal_id> "<a short note>" --attach

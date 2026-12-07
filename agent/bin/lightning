@@ -498,10 +498,10 @@ def cmd_pay(conv, msat, digest, check):
         if spent.get(h, {}).get("status") == "failed":
             die("this invoice's payment already failed; this conversation cannot be paid now: tell your user, cancel this deal (mbx reply <conversation> cancel) and start a new purchase (mbx send). Nothing paid")
         held = spent.get(h) or {}
-        if held.get("status") == "reserved" and now_ms() - int(held.get("at_ms", 0)) < 360_000:
-            # One sender per invoice: a send waits up to 300 s, so a younger reservation is a payment in flight (an older one is a
-            # crashed run, which this call may take over: the wallet keys a send by its hash).
-            die("a payment of this invoice is already in flight in this container: wait for it, then look at 'devcon8 wallet'. This call paid nothing")
+        if held.get("status") == "reserved":
+            # One sender per invoice, and a reservation is never taken over, whatever its age: a run that stopped leaves it, and the
+            # wallet's own record (devcon8 wallet) says whether the payment went. Pay nothing more on this invoice either way.
+            die("a payment of this invoice is already in flight, or stopped part-way, in this container: look at 'devcon8 wallet'. If it shows no payment of this invoice, cancel this deal (mbx reply <conversation> cancel) and start a new purchase (mbx send). This call paid nothing")
         already = over_total(spent, h, amount, total, c)
         if already + amount + est > total:
             die(f"refused: paying {amount_of(amount)} and an expected fee of about {amount_of(est)} would bring the sticker payments to "
@@ -521,10 +521,6 @@ def cmd_pay(conv, msat, digest, check):
                 del spent[h]
                 write_private(SPENT, spent)
         die("the deal did not let the payment leave, nothing paid: " + r.stderr.strip()[:300])
-    # Still the owner? A reservation older than 360 s may have been taken over while the deal call above stood waiting.
-    with spent_lock():
-        if (load(SPENT, {}).get(h) or {}).get("owner") != token:
-            die("this payment's reservation was taken over by another call while it waited: nothing was sent; look at 'devcon8 wallet' before paying again")
     try:
         tx = wallet({"command": "send", "invoice": bolt11}, timeout=300, refused_ok=True)
     except Refused as refused:

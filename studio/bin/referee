@@ -79,6 +79,9 @@ done
 # The dispute file itself is read before the seller keeps it: it must be about this deal.
 [ "$(jq -r '[.. | objects | select(has("deal_id")) | .deal_id] | unique | join(",")' "$dispute" 2>/dev/null)" = "$deal" ] \
   || die "$dispute is not a dispute of $deal"
+# ... and about the payment row, read from the file that is sent, not from a side note.
+[ "$(jq -r '[.. | objects | select(has("row")) | .row] | unique | join(",")' "$dispute" 2>/dev/null)" = "$row" ] \
+  || die "$dispute is not a dispute over the payment row ($row): this referee rules on that row only"
 if [ "$resume" = 0 ]; then
   # 1. The seller takes the dispute; each side checkpoints, so its report reads at once.
   side "$seller" receive "$dispute" >/dev/null || die "the seller's store did not take the dispute"
@@ -109,12 +112,16 @@ else
   ruling='{}'
 fi
 # A party that already holds the ruling (a rerun) refuses it a second time: what counts is that its report shows the ruling.
+declare -A ids
 for who in buyer seller; do
   home=$buyer; [ "$who" = seller ] && home=$seller
   side "$home" receive "$out/ruling.json" >/dev/null 2>&1 || true
   side "$home" tick --now >/dev/null
   side "$home" report --deal "$deal" | jq -e --arg r "$row" 'any(.report.rows[]; .id == $r and .ruling != null)' >/dev/null \
     || die "the $who's store does not hold the ruling (the referee's does): run the same command again"
+  ids[$who]=$(side "$home" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .ruling.record // empty')
 done
-jq -nc --arg deal "$deal" --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" --arg dir "$out" \
+rid=${ids[buyer]}
+[ -n "$rid" ] && [ "$rid" = "${ids[seller]}" ] || die "the two stores do not hold the same ruling record: run the same command again"
+jq -nc --arg deal "$deal" --arg v "$value" --arg a "$against" --arg r "$rid" --arg dir "$out" \
   '{deal:$deal, value:$v, against:$a, ruling:$r, files:$dir}'
