@@ -443,6 +443,12 @@ class Mbx(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 mbx.main(["mbx", "wait", "1"])
             self.assertFalse(os.path.exists(cursor))
+            def full(m):
+                raise OSError("no space left")
+            mbx.parse = full
+            with self.assertRaises(OSError):
+                mbx.main(["mbx", "wait", "1"])
+            self.assertFalse(os.path.exists(cursor))
             mbx.parse = bad
             with self.assertRaises(ValueError):
                 mbx.main(["mbx", "wait", "1"])
@@ -450,6 +456,12 @@ class Mbx(unittest.TestCase):
                 self.assertEqual(f.read(), "7")
         finally:
             mbx.call, mbx.parse = real
+
+    def test_a_failed_state_write_keeps_the_old_file(self):
+        mbx.save_state("picks.json", {"conv_1": None})
+        with self.assertRaises(TypeError):
+            mbx.save_state("picks.json", {"conv_2": object()})   # fails half way through the dump
+        self.assertEqual(mbx.state("picks.json"), {"conv_1": None})
 
     def test_a_later_pick_does_not_change_what_a_conversation_is_held_to(self):
         self.pick(self.LN)

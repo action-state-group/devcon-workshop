@@ -279,10 +279,16 @@ def state(name):
         return {}
 
 
-def save_state(name, value):
-    os.makedirs(STATE, mode=0o700, exist_ok=True)
-    with open(os.path.join(STATE, name), "w") as f:
+def save_json(path, value):
+    """The whole new file or the old one: an interrupted or failed write never leaves half a state or gate file."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path + ".tmp", "w") as f:
         json.dump(value, f)
+    os.replace(path + ".tmp", path)
+
+
+def save_state(name, value):
+    save_json(os.path.join(STATE, name), value)
 
 
 def reply_to(sender):
@@ -440,11 +446,7 @@ def parse(m):
             # The model sees the labels; the keys and digest `card open` checks against stay in the file.
             out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_")}
             # `pay-x402` and `lightning pay` read this: they refuse a mismatch, a card not yet opened, and any other amount.
-            d = os.path.join(DEALS, conv)
-            os.makedirs(d, mode=0o700, exist_ok=True)
-            with open(os.path.join(d, "offer-check.json.tmp"), "w") as f:
-                json.dump(chk, f)
-            os.replace(os.path.join(d, "offer-check.json.tmp"), os.path.join(d, "offer-check.json"))  # whole file or none
+            save_json(os.path.join(DEALS, conv, "offer-check.json"), chk)
     if saved:
         out["files"] = saved
     if refused:
@@ -456,9 +458,7 @@ def block_payment(conv):
     """Hold a conversation that has an offer check: the pay commands refuse until it is written again."""
     path = os.path.join(DEALS, conv, "offer-check.json")
     if os.path.exists(path):
-        with open(path + ".tmp", "w") as f:
-            json.dump({"history": "claimed"}, f)
-        os.replace(path + ".tmp", path)
+        save_json(path, {"history": "claimed"})
 
 
 def attachments(kind, rest):
@@ -535,9 +535,7 @@ def main(argv):
         picks[conv] = p if p and p.get("address") == a else None  # None: bought by address, with nothing picked
         save_state("picks.json", picks)  # before the role, so a buyer's conversation never lacks its pick
         b = roles(); b[conv] = a
-        os.makedirs(STATE, mode=0o700, exist_ok=True)
-        with open(os.path.join(STATE, "buying.json"), "w") as f:
-            json.dump(b, f)
+        save_state("buying.json", b)
         mark_spent()
         print(json.dumps({"conversation": conv, "to": a}))
     elif cmd == "reply" and len(argv) >= 5:
@@ -603,10 +601,12 @@ def main(argv):
                 def seen():
                     with open(cur_file, "w") as f:
                         f.write(str(m.get("seq")))
-                # Marked seen only once it is saved and checked: an interrupt reads it again. A message that cannot be
-                # parsed is still passed over.
+                # Marked seen only once it is saved and checked: an interrupt or a failed write reads it again. A message
+                # that cannot be parsed is still passed over.
                 try:
                     p = parse(m)
+                except OSError:
+                    raise
                 except Exception:
                     seen()
                     raise
