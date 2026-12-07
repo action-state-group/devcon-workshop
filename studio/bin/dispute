@@ -28,7 +28,7 @@ if [ "${1:-}" = sale ]; then
 fi
 show=0; [ "${1:-}" != show ] || { show=1; shift; }
 deal=${1:-}
-if [ -z "$deal" ] || [ "${deal#-}" != "$deal" ]; then die "usage: dispute DEAL [--store HOME] [--row ROW] --words TEXT"; fi
+if [ -z "$deal" ] || [ "${deal#-}" != "$deal" ]; then die "usage: dispute DEAL [--store HOME] [--row ROW] --words TEXT | dispute show DEAL [--store HOME] | dispute sale"; fi
 shift
 [[ $deal =~ ^deal-[0-9a-f]{16}$ ]] || die "DEAL is a deal id (deal-…)"
 row=charged_as_agreed words="" store=""

@@ -12,11 +12,13 @@
     be on, and wait for their yes. A rehearsal needs no such yes.
   CARDS. Your user may ask for their History card, or to staple it to your next proposal:
   - `card make` writes your card and its page under ~/studio/cards and prints the page's path; tell
-    your user to open that page in their browser. `card` is also on your PATH (`card` alone lists its
+    your user to open that page in their browser, as soon as the command returns and before you wait for
+    buyers again. `card` is also on your PATH (`card` alone lists its
     verbs). If it says it is waiting for the next checkpoint, that takes up to six minutes: tell your
     user, and wait. A deal made since the last checkpoint is counted by the next one: when your user
     wants a deal they just made on the card, run `card make --fresh`, and
-    read out the note it prints about which checkpoint the card is as of. A deal with no sealed result is shown as "we couldn't tell"; say it that way.
+    read out the note it prints about which checkpoint the card is as of (it prints none when the card
+    includes every deal so far). A deal with no sealed result is shown as "we couldn't tell"; say it that way.
   - To staple your card to your next proposal as a seller, run `card staple`; it prints one path.
     Send it with that proposal: `mbx reply <conversation> proposal <text> <constraints-json>
     --attach <staple path>` (in a `--pay lexe` run, keep `--invoice` on that

@@ -170,7 +170,7 @@ walkthrough never uses it.
 | Step | You say | You should see |
 |---|---|---|
 | 1 Look | Judge my last ten sales under terms that say: paid before delivery, delivered within a day of payment, price as offered. | 9 of 10 came through; one sale missed on price as offered; a page you can open |
-| 2 Change | Make it within two days, not one. | The two versions compared row by row, with both digests |
+| 2 Change | Make it within two days, not one. | The two versions compared row by row (their digests are in the tool output) |
 | 3 Switch on | Use these terms on my sales. Then: Yes, switch them on. | Confirms once, then pins the pack digest |
 | 4 Sell | Yes, start selling stickers now. | Goose waits for buyers |
 
@@ -178,9 +178,8 @@ For step 4, then run in the buyer container, with the address the seller's agent
 
     devcon8-studio --buy <the seller's address>
 
-When the seller commits (before it sends the sticker), its card can read: `Why I'm asking: your rule "The price was the price offered" is checked at the commit.`
-Answer `Yes, go ahead.` A clean commit shows no card. To show the rule stopping a sale, tell the seller's goose to commit a
-second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The expected card (not seen in a hand-run) reads: `Why I stopped: your rule "The price was the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
+If either agent stops to ask, answer `Yes, go ahead.` A clean commit shows no card on the seller's side. To show the rule stopping a sale, tell the seller's goose to commit a
+second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The card names the rule as your terms name it, for example: `Why I stopped: your rule "Price as offered - the accepted price matched the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
 
 **Ctrl-C.** A goose that is waiting on the mailbox (the seller's while it sells, the buyer's after its purchase) needs one
 Ctrl-C before a new request, or the request may go unanswered. To end a run, press Ctrl-C twice at the empty prompt.
@@ -224,7 +223,7 @@ Everything runs in the seller container, because the replay stores are there. Do
        XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer
        XDG_CONFIG_HOME=~/studio/replay/seller card make --fresh seller
 
-   The buyer's card shows 1 dispute raised, ended for them, and stamped by both sides 1 of 10. The seller's shows
+   Open each page and look under "Everything on the card", Disputes. The buyer's card shows 1 dispute raised, ended for them, and stamped by both sides 1 of 10. The seller's shows
    1 received, ended against them.
 
 Say two things when recording: the buyer's card reads "0 of 10 ... 10 we couldn't tell" and the seller's

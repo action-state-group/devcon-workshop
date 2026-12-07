@@ -106,8 +106,10 @@ prompt: |
     message of its own that names the purchase (`mbx wait` shows it to the buyer as `kind:
     delivery` with the sticker and the payee leg in `files`), and the buyer then sends `mbx confirm`.
   - Once the deal exists (the seller's offer, the buyer's `dealv1 agree-buyer`), note every message you
-    send or receive in it (`deal note --kind message`) before your next check. Write message text
-    yourself; the other side's text is not available to you. Open no other deal for the purchase.
+    send or receive in it before your next check: `deal note --kind message --input` with
+    {"from": "agent" (yours) or "counterparty" (theirs), "text": "<what it said>"}. Note one you send only after `mbx`
+    says it was sent. Write message text yourself; the other side's text is not available to you. Open no other deal for
+    the purchase.
 
   AS THE SELLER (`you_are: seller`; any participant may write to you):
   {% if pay == "lexe" %}Your price is `price_msat` in `lightning caps`, in msat: call it PRICE. Your user's words, verbatim,
