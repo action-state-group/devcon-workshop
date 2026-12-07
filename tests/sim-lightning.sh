@@ -130,8 +130,7 @@ dealv1 check "$CONV" >/dev/null
 dealv1 deliver "$CONV" >/dev/null
 home buyer; dealv1 keep "$CONV" "$T/seller/deals/$CONV/outgoing/payee-leg.json" >/dev/null
 
-# The receipts read the deal's one row in msat (currency BTC), and the pay check it rested on passed (an x-deal-v1 report has no
-# rendered page yet: `deal report --html` refuses it).
+# The receipts read the deal's one row in msat (currency BTC), and the pay check it rested on passed.
 covered buyer seller
 for who in buyer seller; do
   home "$who"

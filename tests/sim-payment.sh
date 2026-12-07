@@ -82,6 +82,11 @@ done
 if said=$(deal buyer dispute --deal "$id" --row paid_as_agreed --out "$T/dispute.json" 2>&1); then fail "a deal with no adjudicator took a dispute"; fi
 grep -q 'names no adjudicator' <<<"$said" || fail "the dispute was refused for another reason: $said"
 
+# The receipt page the README writes.
+deal buyer tick --now >/dev/null
+deal buyer report --deal "$id" --html "$T/receipt.html" >/dev/null || fail "the receipt page was not written"
+grep -q "$id" "$T/receipt.html" || fail "the receipt page does not name the deal"
+
 # A second sale on the same stores: nothing carries over (a fresh offer, admission, check and payment reference).
 as seller dealv1 offer conv-3 "$bkey" 50 USD --verbatim "$SELLER_SAYS" > "$T/offered3.json"
 [ "$(jq -r .deal_id "$T/offered3.json")" != "$id" ] || fail "a second sale reused the first deal"

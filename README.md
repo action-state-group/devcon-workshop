@@ -547,16 +547,15 @@ One tab-separated line per deal (for example `deal-a47d93d583649482	deal	closed	
 **2. Deal or sale.** A seller has one `sale-...` for each listing and one `deal-...` for each buyer. A buyer has a `deal-...`.
 A receipt takes only a `deal-...` id; `deal report` refuses a `sale-...` id.
 
-**3. One receipt, by id.** A deal made by this version is an x-deal-v1 deal. Its receipt is the report's JSON: one row per thing owed,
-with what was owed, what was paid and whether the pay check passed. There is no rendered page for x-deal-v1 deals yet (`deal report --html`
-refuses them; it still works on a deal made by an older image). A report reads a checkpoint: right after a trade it can say none exists yet, so the commands below first run `deal tick --wait-up-to 6m`,
-which waits for one (up to six minutes). From your Mac terminal, read it:
+**3. One receipt, by id.** A report reads a checkpoint: right after a trade it can say none exists yet, so the commands below first
+run `deal tick --wait-up-to 6m`, which waits for one (up to six minutes). `--html` takes a **new** file, so each run names its own.
+From your Mac terminal, write the page, copy it out and open it:
 
-    docker exec devcon8 bash -lc 'set -o pipefail; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null; capsulectl --profile deal deal report --deal <deal id> | jq .report'
+    docker exec devcon8 bash -lc 'f=~/receipt-$(date +%s).html; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null && capsulectl --profile deal deal report --deal <deal id> --html $f >/dev/null && cp $f ~/receipt.html' && docker cp devcon8:/home/participant/receipt.html . && open receipt.html
 
 **4. The latest deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal`):
 
-    docker exec devcon8 bash -lc 'set -o pipefail; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null; id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id"); capsulectl --profile deal deal report --deal "$id" | jq .report'
+    docker exec devcon8 bash -lc 'set -o pipefail; f=~/receipt-$(date +%s).html; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null && id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id") && capsulectl --profile deal deal report --deal "$id" --html $f >/dev/null && cp $f ~/receipt.html' && docker cp devcon8:/home/participant/receipt.html . && open receipt.html
 
 The deals themselves are in `~/.local/share/capsule-deal` and the files in `~/deals/` inside each container (the buyer's `sticker.png` is there).
 
