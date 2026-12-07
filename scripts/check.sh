@@ -156,7 +156,7 @@ studio_unit() {
   local sc
   step "studio: shellcheck $SHELLCHECK_VERSION"
   sc=$(shellcheck_bin)
-  "$sc" -x -e SC1091 tests/studio-recipe.sh tests/studio-layer.sh tests/studio-e2e.sh tests/studio-card.sh studio/build.sh studio/run.sh studio/bin/terms studio/bin/devcon8-studio studio/bin/card studio/bin/dispute studio/bin/referee tests/studio-ruling.sh
+  "$sc" -x -e SC1091 tests/studio-recipe.sh tests/studio-layer.sh tests/studio-e2e.sh tests/studio-card.sh studio/build.sh studio/run.sh studio/bin/terms studio/bin/devcon8-studio studio/bin/card studio/bin/dispute studio/bin/referee tests/studio-ruling.sh tests/studio-migrate.sh
   step "studio: studio.yaml is trader.yaml plus the Studio edits (generated file is current)"
   python3 -I tests/test_build_recipe.py
   step "studio: studio.yaml renders in both payment modes (goose of the pinned base, recipe mounted in)"
@@ -179,6 +179,8 @@ studio_layer() {
   studio/build.sh "check-$$"
   step "studio: layer contents"
   docker run --rm "$t" /opt/devcon8/tests/studio-layer.sh
+  step "studio: a home volume of the older image asks before its deal store moves (tests/studio-migrate.sh)"
+  tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"
   step "studio: demo steps 1-4 (tests/studio-e2e.sh)"
   docker run --rm "$t" /opt/devcon8/tests/studio-e2e.sh
   step "studio: demo step 5, the History cards and the staple (tests/studio-card.sh; waits for a checkpoint)"
@@ -193,7 +195,7 @@ studio_layer() {
 studio_path() {
   case "$1" in
     studio/* | agent/bin/mbx | agent/bin/offers | agent/bin/dealv1 | agent/bin/pay-x402 | agent/bin/lightning | agent/fixtures/admission/* | \
-      lib/trade.sh | lib/nanda.sh | bin/devcon8 | agent/recipes/* | versions.lock | build/capsulectl.sh | \
+      lib/trade.sh | lib/common.sh | lib/nanda.sh | bin/devcon8 | agent/recipes/* | versions.lock | build/capsulectl.sh | \
       tests/studio-* | tests/test_build_recipe.py | scripts/check.sh | .github/workflows/studio.yml) return 0 ;;
     *) return 1 ;;
   esac

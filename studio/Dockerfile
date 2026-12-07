@@ -54,7 +54,7 @@ RUN git clone --filter=blob:none "$STUDIO_DEAL_REPO" /tmp/deal \
     && rm -rf /tmp/deal
 # trade.sh, trader.yaml, bin/devcon8 and offers from this checkout: `devcon8 trade --want` and `devcon8-studio --want`
 # find offers before they buy (devcon-workshop#81). The pinned base has none of that; once it has, these lines copy the same files.
-COPY lib/trade.sh /opt/devcon8/lib/trade.sh
+COPY lib/trade.sh lib/common.sh /opt/devcon8/lib/
 COPY agent/recipes/trader.yaml /opt/devcon8/agent/recipes/trader.yaml
 COPY bin/devcon8 /opt/devcon8/bin/devcon8
 COPY agent/bin/offers /opt/devcon8/agent/bin/offers
