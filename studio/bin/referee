@@ -42,8 +42,9 @@ out=$HOME/studio/rulings/$deal
 # it keeps the sealed ruling and only gives it to the parties who do not hold it yet.
 resume=0
 if [ -s "$out/ruling.json" ]; then
-  [ -s "$out/result.json" ] || die "$out holds a sealed ruling but not its result: move it aside and ask for help"
   resume=1
+  # The result is only a note of what was ruled; the sealed ruling file is the record. Rebuild the note from the rule if it is missing.
+  [ -s "$out/result.json" ] || rm -f "$out/result.json"
 elif [ -e "$out" ]; then
   rm -rf "$out" # an earlier run stopped before the ruling was sealed: nothing in it counts
 fi
@@ -52,6 +53,15 @@ mkdir -p "$out"
 # is the mark: a run stopped at any later point keeps it.
 trap '[ -s "$out/ruling.json" ] || rm -rf "$out"' EXIT
 side() { local home=$1; shift; XDG_CONFIG_HOME=$home capsulectl --profile deal deal "$@"; }
+
+# The fixed rule, read from the buyer's own record of its check on the row.
+fixed_rule() {
+  case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .check') in
+  failed) value=not_met against=seller ;;
+  passed) value=met against=none ;;
+  *) die "the buyer's check on $row neither failed nor passed, so there is nothing to rule on" ;;
+  esac
+}
 
 # The dispute must be about the payment row, and both stores must hold the deal: nothing is sealed before these pass.
 # The dispute that is sent is the one `dispute` wrote for this deal: a file of another deal is refused before anything is written.
@@ -66,17 +76,16 @@ for who in buyer seller; do
   side "$home" list --json 2>/dev/null | jq -e --arg d "$deal" 'any(.[]; .deal_id == $d)' >/dev/null || die "the $who's store ($home) does not hold $deal"
 done
 
+# The dispute file itself is read before the seller keeps it: it must be about this deal.
+[ "$(jq -r '[.. | objects | select(has("deal_id")) | .deal_id] | unique | join(",")' "$dispute" 2>/dev/null)" = "$deal" ] \
+  || die "$dispute is not a dispute of $deal"
 if [ "$resume" = 0 ]; then
   # 1. The seller takes the dispute; each side checkpoints, so its report reads at once.
   side "$seller" receive "$dispute" >/dev/null || die "the seller's store did not take the dispute"
   for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
 
   # 2. The fixed rule, read from the buyer's own record of its check on the row; then the copy each side writes for the referee.
-  case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .check') in
-  failed) value=not_met against=seller ;;
-  passed) value=met against=none ;;
-  *) die "the buyer's check on $row neither failed nor passed, so there is nothing to rule on" ;;
-  esac
+  fixed_rule
   for who in buyer seller; do
     home=$buyer; [ "$who" = seller ] && home=$seller
     side "$home" report --deal "$deal" --share adjudicator --to "$name" --bundle "$out/$who-copy.json" >/dev/null \
@@ -88,10 +97,16 @@ if [ "$resume" = 0 ]; then
   ruling=$(side "$referee" ruling --deal "$deal" --row "$row" --value "$value" --against "$against" --final \
     --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
     || die "the referee's store did not take the ruling"
-  jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json"
-else
+  jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json.new" \
+    && mv "$out/result.json.new" "$out/result.json" || die "the sealed ruling's result could not be written: run the same command again"
+elif [ -s "$out/result.json" ]; then
   value=$(jq -r .value "$out/result.json") against=$(jq -r .against "$out/result.json")
   ruling=$(jq -c '{ruling:.ruling}' "$out/result.json")
+else
+  # The note of what was ruled is missing (a stop while it was written): the sealed ruling is the record, the rule is fixed.
+  for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
+  fixed_rule
+  ruling='{}'
 fi
 # A party that already holds the ruling (a rerun) refuses it a second time: what counts is that its report shows the ruling.
 for who in buyer seller; do

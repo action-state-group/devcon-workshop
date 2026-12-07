@@ -445,9 +445,8 @@ def cmd_pay(conv, msat, digest, check):
         done = load(os.path.join(out, "payment.json")) or {}
         leg_file = os.path.join(out, "payer-leg.json")
         if not os.path.exists(leg_file) and isinstance(done.get("fee_msat"), int):
-            dealf = (load(os.path.join(d, "deal.json")) or {}).get("deal_id")
-            die("already paid in this conversation, but the payer leg was not sealed. Do not pay again; seal it: "
-                + shlex.join(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", str(dealf), "--check", check, "--status", "settled",
+            die("already paid in this conversation, but the payer leg was not sealed. Do not pay again; seal it (the deal and check the payment was made on): "
+                + shlex.join(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", str(done.get("deal_id")), "--check", str(done.get("check")), "--status", "settled",
                               "--routing-fee", str(done["fee_msat"]), "--out", leg_file]))
         die(f"already paid in this conversation: {out}/payment.json")
     bolt11 = saved_invoice(conv)
@@ -506,6 +505,10 @@ def cmd_pay(conv, msat, digest, check):
                 del spent[h]
                 write_private(SPENT, spent)
         die("the deal did not let the payment leave, nothing paid: " + r.stderr.strip()[:300])
+    # Still the owner? A reservation older than 360 s may have been taken over while the deal call above stood waiting.
+    with spent_lock():
+        if (load(SPENT, {}).get(h) or {}).get("owner") != token:
+            die("this payment's reservation was taken over by another call while it waited: nothing was sent; look at 'devcon8 wallet' before paying again")
     try:
         tx = wallet({"command": "send", "invoice": bolt11}, timeout=300, refused_ok=True)
     except Refused as refused:
@@ -524,7 +527,7 @@ def cmd_pay(conv, msat, digest, check):
         die("the wallet's answer names another payment; look at 'devcon8 wallet' before paying again")
     status = tx.get("status")
     paid = {"payment_hash": h, "amount_msat": tx.get("amount_msat"), "fee_msat": tx.get("fee_msat"), "status": status,
-            "rail": "lightning", "network": "bitcoin mainnet"}
+            "rail": "lightning", "network": "bitcoin mainnet", "deal_id": deal_id, "check": check}
     if status in ("succeeded", "failed"):
         with spent_lock():
             spent = load(SPENT, {})

@@ -420,8 +420,8 @@ it adds no row today: `find` says so on stderr. A seller publishes its offer wit
 `pick` records your choice (your words go in the state file until the purchase starts). `mbx send` refuses to open a conversation while a shortlist waits for your pick, and then
 refuses any address but the one you picked; with no shortlist it works as before. `offers clear` closes the search (no purchase until a new `find` and pick), `offers reset` forgets it (`devcon8 trade` does that at start). After the one purchase, a retry may go to the same seller only. Zero matches, or a source that is down, prints a plain message and buys nothing. The pick is a guard against buying the wrong thing, not a lock against someone who runs `offers reset` or edits the file themselves.
 
-- Every trade, `--pay lexe` included, runs goose in auto mode, so mailbox waits and file reads do not each ask you (`DEVCON8_GOOSE_MODE=approve devcon8 trade` asks before every tool call). Before each offer, commitment and
-  payment the agent runs a final check. Only when that check pauses ("PAUSED FOR YOU", always for a Lightning payment) does
+- Every trade, `--pay lexe` included, runs goose in auto mode, so mailbox waits and file reads do not each ask you (`DEVCON8_GOOSE_MODE=approve devcon8 trade` asks before every tool call). Before each commitment (the delivery) and
+  payment the agent runs a final check; the seller's offer itself is sealed from what you told it, with no separate check. Only when that check pauses ("PAUSED FOR YOU", always for a Lightning payment) does
   the agent show you its card in the chat and seal your answer; say no and it holds. In the simulated trade the check can pass
   silently, with no card.
 - Ctrl-C: once stops the agent's turn, even while it waits on the mailbox, and you can type again. To end the run, press Ctrl-C twice at the empty prompt (the first prints "Press Ctrl+C again to exit", the second makes goose print "session closed"). About a second after "session closed" you are back at the shell prompt. If it still hangs, close the terminal and use `docker start -ai devcon8`.
@@ -547,14 +547,14 @@ A receipt takes only a `deal-...` id; `deal report` refuses a `sale-...` id.
 
 **3. One receipt, by id.** A deal made by this version is an x-deal-v1 deal. Its receipt is the report's JSON: one row per thing owed,
 with what was owed, what was paid and whether the pay check passed. There is no rendered page for x-deal-v1 deals yet (`deal report --html`
-refuses them; it still works on a deal made by an older image). A report reads a checkpoint: right after a trade it can say none exists yet, and `capsulectl --profile deal deal tick` then a minute's wait
-makes one. From your Mac terminal, read it:
+refuses them; it still works on a deal made by an older image). A report reads a checkpoint: right after a trade it can say none exists yet, so the commands below first run `deal tick --wait-up-to 6m`,
+which waits for one (up to six minutes). From your Mac terminal, read it:
 
-    docker exec devcon8 bash -lc 'capsulectl --profile deal deal report --deal <deal id> | jq .report'
+    docker exec devcon8 bash -lc 'set -o pipefail; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null; capsulectl --profile deal deal report --deal <deal id> | jq .report'
 
 **4. The latest deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal`):
 
-    docker exec devcon8 bash -lc 'id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id"); capsulectl --profile deal deal report --deal "$id" | jq .report'
+    docker exec devcon8 bash -lc 'set -o pipefail; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null; id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id"); capsulectl --profile deal deal report --deal "$id" | jq .report'
 
 The deals themselves are in `~/.local/share/capsule-deal` and the files in `~/deals/` inside each container (the buyer's `sticker.png` is there).
 

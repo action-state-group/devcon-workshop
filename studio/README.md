@@ -176,7 +176,7 @@ For step 4, then run in the buyer container, with the address the seller's agent
 
     devcon8-studio --buy <the seller's address>
 
-The seller's offer card reads: `Why I'm asking: your rule "The price was the price offered" is checked at the commit.`
+When the seller commits (before it sends the sticker), its card can read: `Why I'm asking: your rule "The price was the price offered" is checked at the commit.`
 Answer `Yes, go ahead.` A clean commit shows no card. To show the rule stopping a sale, tell the seller's goose to commit a
 second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The expected card (not seen in a hand-run) reads: `Why I stopped: your rule "The price was the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
 

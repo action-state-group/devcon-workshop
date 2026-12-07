@@ -91,7 +91,8 @@ offer)
   jq -n --arg r "$rail" '{type:"purchase", who:{name:"Workshop buyer"}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
   # Written last: a run stopped before here leaves no half-made deal, so the same command can run again.
-  jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/.deal.json.new" && mv "$dir/.deal.json.new" "$dir/deal.json"
+  jq -c --arg c "$c" --argjson m "$minor" '{deal_id, offer, currency:$c, price_minor:$m}' <<<"$res" >"$dir/.deal.json.new" || die "could not write this conversation's deal file"
+  mv "$dir/.deal.json.new" "$dir/deal.json" || die "could not write this conversation's deal file"
   jq -nc --arg id "$id" --arg f "$dir/outgoing/offer.sent.json" --arg o "$(jq -r .offer <<<"$res")" '{deal_id:$id, offer:$o, file:$f}' ;;
 agree-seller)
   [ $# = 2 ] || die "usage: dealv1 agree-seller <conversation> <buyer-agreement.json>"
@@ -127,7 +128,8 @@ agree-buyer)
   jq -n --arg s "$shop" --arg r "$rail" '{type:"purchase", who:{name:"Workshop shop", relay_address:$s}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
   deal note --deal "$id" --kind intent --input "$dir/intent.json" --opening "$dir/opening.json" >/dev/null
   deal agree "$offer" --out "$dir/outgoing/buyer-agreement.json" >/dev/null || die "could not agree"
-  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/.deal.json.new" && mv "$dir/.deal.json.new" "$dir/deal.json"
+  jq -nc --arg id "$id" --arg o "$offer" '{deal_id:$id, offer:$o}' >"$dir/.deal.json.new" || die "could not write this conversation's deal file"
+  mv "$dir/.deal.json.new" "$dir/deal.json" || die "could not write this conversation's deal file"
   jq -nc --arg id "$id" --arg f "$dir/outgoing/buyer-agreement.json" '{deal_id:$id, agreed:true, file:$f}' ;;
 keep)
   [ $# = 2 ] || die "usage: dealv1 keep <conversation> <file>"
