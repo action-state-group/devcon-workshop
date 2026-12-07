@@ -78,6 +78,10 @@ for who in seller buyer; do
   if grep -aEq 'eip155:8453([^0-9]|$)' "$db"; then fail "$who: a sealed record names Base mainnet (eip155:8453)"; fi
 done
 
+# A live deal names no adjudicator, so no dispute can be recorded on it (what the Studio recipe tells the agent).
+if said=$(deal buyer dispute --deal "$id" --row paid_as_agreed --out "$T/dispute.json" 2>&1); then fail "a deal with no adjudicator took a dispute"; fi
+grep -q 'names no adjudicator' <<<"$said" || fail "the dispute was refused for another reason: $said"
+
 # A second sale on the same stores: nothing carries over (a fresh offer, admission, check and payment reference).
 as seller dealv1 offer conv-3 "$bkey" 50 USD --verbatim "$SELLER_SAYS" > "$T/offered3.json"
 [ "$(jq -r .deal_id "$T/offered3.json")" != "$id" ] || fail "a second sale reused the first deal"

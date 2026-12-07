@@ -23,7 +23,8 @@ What it adds:
   the live deal is counted (it waits up to seven minutes for a new checkpoint and says so).
 - `dispute DEAL --words TEXT` and `dispute show DEAL`, and `referee rule DEAL --buyer HOME --seller HOME` (demo
   step 6). The buyer's agent seals a dispute on a deal's payment row (`paid_as_agreed`) and writes the dispute file
-  to send; its words stay in a file on that device. The fixed referee, the adjudicator the replay's offers name (its
+  to send; its words stay in a file on that device. A deal from a live purchase names no referee, so no dispute can be
+  recorded on it. The fixed referee, the adjudicator the replay's offers name (its
   own store, `~/studio/replay/referee`), has the seller take the dispute, reads each party's adjudicator copy of its
   book, and seals one ruling that both parties keep (`deal receive`).
   Its rule is fixed (a demo rule, not a dispute policy): if the buyer's own check of its payment against that row

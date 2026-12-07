@@ -439,7 +439,9 @@ refuses any address but the one you picked; with no shortlist it works as before
   agreement and the payment legs go between the two agents as files; they are in `~/deals/`. If your volume holds deals
   from an older workshop image, `devcon8 trade` asks before it moves your deal store to the newer layout: the move keeps
   every deal and leaves a backup (`deal.db.v1.bak`) beside the store, but it is one-way, and older images and apps that
-  bundle an older capsulectl cannot open the store afterwards. Answer no to start with a fresh profile instead.
+  bundle an older capsulectl cannot open the store afterwards. Answer no and nothing is moved; to start
+  with a fresh profile instead, follow what it prints. In this workshop the admission decision rests on the amount only;
+  the other inputs are fixed demo values, not checks of the other side.
 - **Your History card.** See "Make your History card" below; run it after a sale or purchase.
 
 ### Trade with yourself: a walkthrough (simulated payment)
