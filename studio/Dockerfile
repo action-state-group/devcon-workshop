@@ -75,5 +75,9 @@ COPY agent/fixtures/admission/ /opt/devcon8/agent/fixtures/admission/
 COPY agent/recipes/studio.yaml /opt/devcon8/agent/recipes/studio.yaml
 COPY tests/studio-recipe.sh tests/studio-layer.sh tests/studio-e2e.sh tests/studio-card.sh tests/studio-ruling.sh /opt/devcon8/tests/
 RUN chmod -R a+rX /opt/devcon8/studio /opt/devcon8/agent /opt/devcon8/tests /usr/local/lib/capsulectl/plugins/terms-pack-studio
+# The base image's MANIFEST, for this layer's files and pins (its first four lines name the base build).
+RUN cd /opt/devcon8 && { head -n4 MANIFEST; echo; cat versions.lock; echo; \
+      find . -type f ! -path './npm/*' ! -path './node/*' ! -path './go/*' ! -name 'MANIFEST*' -print0 | sort -z | xargs -0 sha256sum; \
+    } > MANIFEST.new && mv MANIFEST.new MANIFEST
 USER participant
 WORKDIR /home/participant

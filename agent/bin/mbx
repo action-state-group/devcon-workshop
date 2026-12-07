@@ -530,14 +530,14 @@ def main(argv):
         conv = str(m.get("conversationId") or (r.get("conversation") or {}).get("id") or "")
         if not ID.match(conv):
             die("the gateway returned no conversation id; nothing recorded")
+        p = picked_offer()
+        picks = state("picks.json")
+        picks[conv] = p if p and p.get("address") == a else None  # None: bought by address, with nothing picked
+        save_state("picks.json", picks)  # before the role, so a buyer's conversation never lacks its pick
         b = roles(); b[conv] = a
         os.makedirs(STATE, mode=0o700, exist_ok=True)
         with open(os.path.join(STATE, "buying.json"), "w") as f:
             json.dump(b, f)
-        p = picked_offer()
-        picks = state("picks.json")
-        picks[conv] = p if p and p.get("address") == a else None  # None: bought by address, with nothing picked
-        save_state("picks.json", picks)
         mark_spent()
         print(json.dumps({"conversation": conv, "to": a}))
     elif cmd == "reply" and len(argv) >= 5:
@@ -600,9 +600,17 @@ def main(argv):
             cursor = open(cur_file).read().strip() if os.path.exists(cur_file) else "0"
             msgs = call("GET", f"{BASE}/api/v1/inbox?after={urllib.parse.quote(cursor)}&limit=10").get("messages", [])
             for m in msgs:
-                with open(cur_file, "w") as f:
-                    f.write(str(m.get("seq")))
-                p = parse(m)
+                def seen():
+                    with open(cur_file, "w") as f:
+                        f.write(str(m.get("seq")))
+                # Marked seen only once it is saved and checked: an interrupt reads it again. A message that cannot be
+                # parsed is still passed over.
+                try:
+                    p = parse(m)
+                except Exception:
+                    seen()
+                    raise
+                seen()
                 if p is None:
                     with open(os.path.join(STATE, "dropped.log"), "a") as f:
                         f.write(json.dumps({"seq": m.get("seq"), "kind": SAFE.sub("", str(m.get("kind")))[:20]}) + "\n")

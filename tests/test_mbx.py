@@ -428,6 +428,29 @@ class Mbx(unittest.TestCase):
         self.pick(self.LN)
         self.assertNotIn("offer_check", self.proposal({"price_msat": 400}))
 
+    def test_an_interrupted_wait_reads_the_message_again(self):
+        def stop(m):
+            raise KeyboardInterrupt()
+
+        def bad(m):
+            raise ValueError("unreadable")
+        cursor = os.path.join(mbx.STATE, "cursor")
+        os.makedirs(mbx.STATE, exist_ok=True)
+        real = mbx.call, mbx.parse
+        mbx.call = lambda *a, **k: {"messages": [{"seq": 7}]}
+        try:
+            mbx.parse = stop
+            with self.assertRaises(KeyboardInterrupt):
+                mbx.main(["mbx", "wait", "1"])
+            self.assertFalse(os.path.exists(cursor))
+            mbx.parse = bad
+            with self.assertRaises(ValueError):
+                mbx.main(["mbx", "wait", "1"])
+            with open(cursor) as f:
+                self.assertEqual(f.read(), "7")
+        finally:
+            mbx.call, mbx.parse = real
+
     def test_a_later_pick_does_not_change_what_a_conversation_is_held_to(self):
         self.pick(self.LN)
         held = mbx.picked_offer()

@@ -45,3 +45,6 @@ ok "nanda offer and the payment gate are in the layer"
 # trade.sh runs the Studio recipe when TRADE_RECIPE is set (the layer patches it; the base image's is untouched).
 grep -q 'TRADE_RECIPE:-' "$D/lib/trade.sh" || fail "the layer's trade.sh does not honour TRADE_RECIPE"
 ok "trade.sh honours TRADE_RECIPE"
+(cd "$D" && grep -E '^[0-9a-f]{64}  \./' MANIFEST | sha256sum -c --quiet) || fail "the MANIFEST does not match the layer's files"
+grep -q "$(grep '^EVIDENCEBOOK_COMMIT=' "$D/versions.lock")" "$D/MANIFEST" || fail "the MANIFEST does not carry the layer's pins"
+ok "the MANIFEST lists this layer's files and pins"
