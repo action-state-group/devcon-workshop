@@ -55,13 +55,21 @@ class Lightning(unittest.TestCase):
         os.makedirs(bindir)
         stub = os.path.join(bindir, "capsulectl")
         with open(stub, "w") as f:
-            f.write('#!/bin/sh\necho "$@" >> "$(dirname "$0")/args"\n'
+            f.write('#!/bin/sh\ncase "$*" in *"deal list"*) cat "$(dirname "$0")/listed"; exit 0;; esac\n'
+                    'echo "$@" >> "$(dirname "$0")/args"\n'
                     'case "$*" in *--sent*) if [ -e "$(dirname "$0")/refuse" ]; then echo "no" >&2; exit 1; fi;; esac\n'
                     'while [ $# -gt 0 ]; do [ "$1" = --out ] && echo "{}" > "$2"; shift; done\n')
         os.chmod(stub, 0o755)
+        self.listed(500_000)
         self.path = os.environ["PATH"]
         os.environ["PATH"] = bindir + os.pathsep + self.path
         Wallet.calls, Wallet.payments, Wallet.script = [], [], {}
+
+    def listed(self, amount_minor, currency="BTC", basis="offer_terms"):
+        """What `deal list --json` says the deal owes (summary.amount); None leaves the amount out."""
+        summary = {} if amount_minor is None else {"amount": {"amount_minor": amount_minor, "currency": currency, "basis": basis}}
+        with open(os.path.join(self.tmp.name, "bin", "listed"), "w") as f:
+            json.dump([{"deal_id": "deal-0123456789abcdef", "kind": "deal", "summary": summary}], f)
 
     def tearDown(self):
         os.environ["PATH"] = self.path
@@ -110,6 +118,18 @@ class Lightning(unittest.TestCase):
                     with open(os.path.join(root, name)) as f:
                         text += f.read()
         return text
+
+    def test_an_invoice_the_deal_does_not_owe_is_not_paid(self):
+        # The deal's own amount is what the invoice must equal; nothing is reserved, sent or recorded otherwise.
+        for owed, kw, why in ((400_000, {}, "owes"), (None, {}, "lists no payment amount"),
+                              (500_000, {"currency": "USD"}, "lists no payment amount"), (500_000, {"basis": "other"}, "lists no payment amount")):
+            self.listed(owed, **kw)
+            self.saved_invoice()
+            code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+            self.assertNotEqual(code, 0, (owed, kw))
+            self.assertIn(why, err)
+            self.assertEqual(self.commands(), [])
+            self.assertFalse(os.path.exists(ln.SPENT), "a refused payment reserved something")
 
     def test_pay_within_the_caps(self):
         self.saved_invoice()
@@ -355,6 +375,7 @@ class Lightning(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(Wallet.calls[-1][2]["amount"], "0.01", "the sidecar counts sats")
         self.assertEqual(json.loads(out)["amount_msat"], 10)
+        self.listed(10)  # the deal owes the same 10 msat
         self.saved_invoice(make_invoice(10))
         Wallet.script["pay_invoice"] = lambda b: (200, payment(amount=10, fee=0))
         code, out, err = self.run_ln("pay", "conv_1", "10", DIGEST, CHECK)

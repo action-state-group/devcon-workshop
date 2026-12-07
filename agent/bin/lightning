@@ -474,6 +474,22 @@ def cmd_pay(conv, msat, digest, check):
     deal_id = (load(os.path.join(d, "deal.json")) or {}).get("deal_id")
     if not isinstance(deal_id, str):
         die("no deal for this conversation yet (dealv1 agree-buyer first); nothing paid")
+    # The invoice must be for what the DEAL owes: capsulectl's settle takes no invoice and cannot compare one, so the amount the
+    # deal lists for its one payment row (in msat for BTC, as this workshop's offers state it) is checked here, before anything is reserved.
+    listed = subprocess.run(["capsulectl", "--profile", "deal", "deal", "list", "--json"], capture_output=True, text=True)
+    owed = None
+    if listed.returncode == 0:
+        try:
+            for row in json.loads(listed.stdout):
+                if isinstance(row, dict) and row.get("deal_id") == deal_id:
+                    owed = (row.get("summary") or {}).get("amount")  # deal list: summary.amount {amount_minor, currency, basis}
+        except ValueError:
+            owed = None
+    if not (isinstance(owed, dict) and owed.get("currency") == "BTC" and isinstance(owed.get("amount_minor"), int)
+            and owed.get("basis") == "offer_terms"):
+        die("the deal lists no payment amount in msat (currency BTC) to compare the invoice with; nothing paid")
+    if owed["amount_minor"] != amount:
+        die(f"refused: the invoice asks {amount_of(amount)} but the deal owes {amount_of(owed['amount_minor'])}. Nothing paid")
     # Reserve the most this payment can cost before sending, so a crash never lets the total cap
     # be passed; a rerun pays the same invoice at most once (the wallet keys a send by its hash).
     # The checks are made again under the lock, against the log as it is now.

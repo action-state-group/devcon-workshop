@@ -78,6 +78,27 @@ jq -e '[.differences[].rule] | index("irreversible_rail")' pay.check.json >/dev/
 jq -r .approval_text pay.check.json > card.txt
 cid=$(jq -r .check_id pay.check.json)
 deal note --deal "$id" --kind approval --check "$cid" --choice proceed --said "yes, pay" --shown-card card.txt >/dev/null
+# An invoice for more than the deal owes is refused before anything is reserved or sent: a second deal at 400000 msat, the same
+# 500000 msat invoice, a passing and approved pay check for that deal's own price.
+CONV2=conv-ln-short
+home seller; dealv1 offer "$CONV2" "$bkey" 400000 BTC --verbatim "Sell my digital fox sticker for 400000 msat to any workshop participant who asks. Not under 400000 msat." >/dev/null
+home buyer; mkdir -p "deals/$CONV2"; printf '%s\n' "$bolt11" > "deals/$CONV2/invoice.txt"
+dealv1 agree-buyer "$CONV2" "$T/seller/deals/$CONV2/outgoing/offer.sent.json" 400000 BTC --max 600000 --shop "$SHOP" --rail lightning \
+  --verbatim "Buy me one digital fox sticker from $SHOP, 600000 msat at most, paid by Lightning from my own wallet. Ask me before anything else." >/dev/null
+home seller; dealv1 agree-seller "$CONV2" "$T/buyer/deals/$CONV2/outgoing/buyer-agreement.json" >/dev/null
+home buyer; dealv1 keep "$CONV2" "$T/seller/deals/$CONV2/outgoing/seller-agreement.json" >/dev/null
+id2=$(jq -r .deal_id "deals/$CONV2/deal.json")
+t2=$(jq -nc '{item:"digital fox sticker",quantity:1,price_minor:400000,currency:"BTC"}')
+jq -n --argjson t "$t2" --argjson who "$who" --arg h "$HASH" '{action: "pay", amount_minor: 400000, authorized_max_minor: 400000, terms: $t, who: $who,
+  recourse: {rail: "lightning", refundable: false}, payment_ref: $h}' > check-short.json
+deal check --deal "$id2" --input check-short.json > short.check.json
+jq -r .approval_text short.check.json > card3.txt; cid3=$(jq -r .check_id short.check.json)
+deal note --deal "$id2" --kind approval --check "$cid3" --choice proceed --said "yes, pay" --shown-card card3.txt >/dev/null
+sends=$(grep -Evc "inspect|health" "$T/wallet.log" || true)
+if "$D/agent/bin/lightning" pay "$CONV2" 500000 "$DIGEST" "$cid3" >/dev/null 2>&1; then fail "an invoice for more than the deal owes was paid"; fi
+[ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called for an invoice above the deal's price"
+[ ! -e "$HOME/.devcon8/lightning-spent.json" ] || fail "an invoice above the deal's price was reserved"
+rm -f "deals/$CONV2/invoice.txt"  # the copy this check made; the invoice-kept-only-in-its-own-files check below must not see it
 # A check approved for another invoice's hash does not release this invoice: the deal refuses and nothing reaches the wallet.
 H2=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$(printf '8f%.0s' $(seq 32))")
 jq --arg h "$H2" '.payment_ref = $h' check-pay.json > check-other.json
@@ -94,7 +115,7 @@ if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" >/dev/null 2>&1;
 rm -f "$HOME/.devcon8/lightning-spent.json"
 # A payment cannot leave on a check that does not exist: nothing reaches the wallet.
 if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$(printf 'ab%.0s' $(seq 32))" >/dev/null 2>&1; then fail "a Lightning payment left on a check that does not exist"; fi
-"$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" > pay.out 2> pay.err
+"$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" > pay.out 2> pay.err || { cat pay.err; fail "lightning pay refused the deal's own invoice"; }
 [ "$(jq -r .payment_hash pay.out)" = "$HASH" ] || { cat pay.out pay.err; fail "lightning pay did not pay"; }
 leg=$HOME/deals/$CONV/outgoing/payer-leg.json
 [ -s "$leg" ] || fail "lightning pay wrote no payer leg"
