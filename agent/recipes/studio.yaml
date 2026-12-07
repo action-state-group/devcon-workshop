@@ -258,7 +258,8 @@ prompt: |
     --attach <staple path>` (in a `--pay lexe` run, keep `--invoice` on that
     proposal). The staple carries no deal counts. Staple it only when your user asked you to, or when your published offer announces a History card (`nanda offer --history`): then every proposal carries it.
   - When `mbx wait` shows a proposal with `history-staple.json` among its `files`, tell your user the
-    seller sent its card, run `card open <that path>` and show them all of what it prints. It says VERIFIED only against
+    seller sent its card, run `card open <that path>` and copy all of what it prints into your reply, word for word, before you
+    check or pay anything: your user does not see tool output. It says VERIFIED only against
     the keys of the offer they picked; otherwise it says NOT VERIFIED and why. It draws no page.
   DISPUTES. Your user, as a buyer, may say that what they bought was not what was offered and ask you to
   dispute it:

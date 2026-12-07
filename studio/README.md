@@ -38,8 +38,7 @@ What it adds:
   The replayed sales live in `~/studio/replay/seller` and `~/studio/replay/buyer`, so a card that counts the ruling is made from there:
   `XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer` (and `seller` for the seller's), because `card make`
   alone reads the live profile. `dispute` and `dispute show` look in the live profile first and then in those two.
-  Besides those Disputes counts, the Result is the only change step 6 makes to the cards: on the buyer's card it counts
-  as stamped by both sides (1 of 10). After the ruling the buyer's card still reads "0 of 10 ... 10 we couldn't tell"; the seller's reads "0 of 10 ... 1 didn't. 9 we couldn't tell". Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
+  Besides those Disputes counts, the Result is the only change step 6 makes to the cards. After the ruling the buyer's card still reads "0 of 10 ... 10 we couldn't tell"; the seller's reads "0 of 10 ... 1 didn't. 9 we couldn't tell". Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
 - `mbx` from this checkout, so a seller's proposal may carry `history-staple.json`.
 
 ## Build
@@ -223,7 +222,7 @@ Everything runs in the seller container, because the replay stores are there. Do
        XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer
        XDG_CONFIG_HOME=~/studio/replay/seller card make --fresh seller
 
-   Open each page and look under "Everything on the card", Disputes. The buyer's card shows 1 dispute raised, ended for them, and stamped by both sides 1 of 10. The seller's shows
+   Open each page and look under "Everything on the card", Disputes. The buyer's card shows 1 dispute raised, ended for them. The seller's shows
    1 received, ended against them.
 
 Say two things when recording: the buyer's card reads "0 of 10 ... 10 we couldn't tell" and the seller's
