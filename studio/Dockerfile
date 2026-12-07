@@ -10,6 +10,9 @@ USER root
 COPY versions.lock /src/versions.lock
 COPY build/capsulectl.sh /src/build/capsulectl.sh
 RUN PATH=/opt/devcon8/go/bin:$PATH GOTOOLCHAIN=local /src/build/capsulectl.sh /out
+# capsule-engine at the root versions.lock's commit: dealv1's admission runs it, and an older base does not ship it.
+RUN . /src/versions.lock && PATH=/opt/devcon8/go/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0 GOBIN=/out/bin GOFLAGS=-trimpath \
+    go install "github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@$CAPSULE_ENGINE_COMMIT"
 
 FROM ${BASE}
 USER root
