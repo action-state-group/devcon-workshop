@@ -5,59 +5,69 @@
     "days": 31,
     "max_records": 1000
   },
+  "party_role": "buyer",
   "record": {
-    "action_id": "deal-0000000000000001/check",
+    "action_id": "deal-03d6a087b2ab0a9c/3",
     "action_type": "fyi",
     "agent_input": {
       "body": {
         "action": "pay",
         "action_class": "money.purchase",
-        "amount_minor": 1299,
+        "amount_minor": 50,
+        "authorized_max_minor": 50,
+        "channel": "other",
         "currency": "USD",
-        "description_commitment": "6666666666666666666666666666666666666666666666666666666666666666",
+        "description_commitment": "1fea87444dd4dcf85cf41e8cd62b52db1773a5eb0fb88615ff0434056818325d",
+        "first_contact_channel": "other",
+        "material_fields_basis": "effa16bb95192a3208f24daa127a4f0ac387095e139856b7ce390ebd96b772c3",
+        "material_fields_changed": 2,
+        "offer_fields_basis": "52ddf74622010caba9ef3baf4d9600365e8670169fb4a56a3c5a5a1cea93739d",
+        "offer_fields_changed": 0,
         "recourse": {
-          "rail": "card",
-          "refundable": true
+          "rail": "x402",
+          "refundable": false
         },
-        "spend_minor": 1299,
+        "rule_inputs_version": 4,
+        "spend_authorized_minor": 50,
+        "spend_minor": 50,
         "taxonomy_version": "6",
         "terms": {
           "currency": "USD",
-          "item": "Example item",
-          "price_minor": 1299,
+          "item": "digital fox sticker",
+          "price_minor": 50,
           "quantity": 1
         }
       },
       "x-deal-v0": {
-        "at": "2026-10-07T21:39:00Z",
+        "at": "2026-12-06T17:33:28Z",
         "baseline_ref": {
-          "digest": "1111111111111111111111111111111111111111111111111111111111111111",
-          "digest_alg": "sha-256",
+          "digest": "f0f206a0cf0e4f5259f8090ff6541de151115ca2cc390139cdf0aa89c22ec8bc",
+          "digest_alg": "SHA-256",
           "type": "deal-record"
         },
         "canonicalization": "jcs",
+        "commit_alg": "sha256-jcs-nonce256",
         "counterparty": {
           "fp_alg": "hmac-sha256-deal-key",
           "ids": {
-            "domain": "7777777777777777777777777777777777777777777777777777777777777777",
-            "name": "8888888888888888888888888888888888888888888888888888888888888888",
-            "payee": "9999999999999999999999999999999999999999999999999999999999999999"
+            "payee": "f8584364023844b601d2dab831c540122a324f6ff30d1a1c5a7ed22c84c72e74",
+            "relay_address": "fd76d774152d8af9a58aa1aff0b0d75f1da9fdcbbd7d93da4c372654c8385ea5"
           }
         },
-        "deal_id": "deal-0000000000000001",
+        "deal_id": "deal-03d6a087b2ab0a9c",
         "prev": {
-          "digest": "2222222222222222222222222222222222222222222222222222222222222222",
-          "digest_alg": "sha-256",
+          "digest": "1a526f4da6238a491e8e1516a5b5f763bf626c86b0b3de140903fe56cc2b7dc3",
+          "digest_alg": "SHA-256",
           "type": "deal-record"
         },
         "producer": {
-          "commit": "3333333333333333333333333333333333333333",
-          "name": "capsulectl",
-          "version": "v0.1.0-rc9"
+          "commit": "b64faa09a1c83236e469c12cfae72dd443988a0e",
+          "name": "capsulectl-deal",
+          "version": "v0.1.0-rc50"
         },
         "profile": "x-deal-v0",
         "record_type": "check",
-        "seq": 4
+        "seq": 3
       }
     },
     "assurance": {
@@ -66,23 +76,29 @@
       "ledger_mode": "chained"
     },
     "canonicalization_id": "jcs",
-    "capsule_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "capsule_id": "25c9efe223447071af86404012207e7c0dd5f1c22364ecb8eeca9fb27c93e4d1",
     "chain": {
-      "parent_capsule_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "parent_capsule_id": "b899c0345a040960df2ed96ca968da1b55a0ac5ff53fb16aa5cfd9431837bc96",
       "relation": "follows"
     },
+    "counterparty_profile": {
+      "fp_alg": "hmac-sha256-profile-key",
+      "ids": {
+        "payee": "0e7c4ae0ae202d5ed72e1ce9ff10d62337afd9df6afd1644de0ba4eab5334572"
+      }
+    },
+    "deal_id": "deal-03d6a087b2ab0a9c",
     "developer": "capsulectl-deal",
     "format_version": "4",
-    "key_id": "4444444444444444444444444444444444444444444444444444444444444444",
     "model_attestation": {
       "compute_attestation": {
-        "agent_input_digest": "ffab99803375705148e777ba974db3d39029d75dbfd020716309965745b157a7"
+        "agent_input_digest": "1f3942b2310c7596ffce49fa1bb37d161eb49c54c04fa7fc9dbb97e926f92142"
       }
     },
     "operator": "deal",
-    "signature": "55555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555555",
+    "signature": "d284584ca30378236170706c69636174696f6e2f6167656e742d616374696f6e2d63617073756c652d6964045820795ab9d7e868da4aef4ff822784edf93069fd81d6e2d5bd2f3c9ad6523d575de0127a0582025c9efe223447071af86404012207e7c0dd5f1c22364ecb8eeca9fb27c93e4d158407e8c5108b72be7e22da1cf1633444e3e7730068be61aef57bbf797e47377e2cc8a07908f4dd099db6af30182e23d00d6e3bd8c2e29d5456f9ae0f054fef1700e",
     "spec_version": "draft-mih-scitt-agent-action-capsule-05",
-    "timestamp": "2026-10-07T21:40:00Z"
+    "timestamp": "2026-12-06T17:33:28Z"
   },
   "schema": "external-check-input/v0"
 }

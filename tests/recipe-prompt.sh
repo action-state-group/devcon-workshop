@@ -21,10 +21,10 @@ if grep -q '^instructions:' <<<"$lexe"; then fail "the protocol is in 'instructi
 for s in 'payment is REAL' 'AS THE SELLER' 'lightning invoice <conversation>' 'with `--invoice`' 'lightning receive'; do
   has "$lexe" "$s" || fail "lexe prompt lacks: $s"
 done
-for s in 'pay-x402 <conversation>' 'requirements.json' 'simulated x402 payment on a test network'; do
+for s in 'pay-x402 <conversation>' 'x402.transaction' 'simulated x402 payment on a test network'; do
   has "$lexe" "$s" && fail "lexe prompt still has: $s"
 done
-for s in 'pay-x402 <conversation>' 'requirements.json' 'simulated x402 payment on a test network'; do
+for s in 'pay-x402 <conversation>' 'x402.transaction' 'simulated x402 payment on a test network'; do
   has "$sim" "$s" || fail "simulated prompt lacks: $s"
 done
 for s in 'payment is REAL' 'lightning invoice <conversation>' 'lightning receive <conversation>'; do
@@ -63,7 +63,16 @@ has "$buyer" 'mbx send THE PICKED ADDRESS' && fail "typed-address buyer prompt n
 has "$buyer" 'mbx send shop@agentboxnanda.org' || fail "typed-address buyer does not send to its shop"
 has "$buyer" '"payee": "shop@agentboxnanda.org"' || fail "typed-address buyer lacks its payee"
 has "$buyer" 'Then find a shop' && fail "typed-address buyer prompt has the finder start line"
-echo "ok   rendered recipe: lexe and simulated prompts carry their own payment branch"
+# The prompt teaches the x-deal-v1 sale and none of the removed x-deal-v0 commands (evidencebook#1281).
+for mode in "$lexe" "$sim" "$buyer"; do
+  for s in 'deal open' 'deal sale' '--records typed' 'payment_received' 'buyer-terms.json' 'settle.json' 'x-deal-v0'; do
+    has "$mode" "$s" && fail "a prompt still teaches the x-deal-v0 flow: $s"
+  done
+  for s in 'dealv1 offer' 'dealv1 agree-buyer' 'dealv1 received' 'dealv1 check' 'dealv1 deliver' 'payer-leg.json' 'payee-leg.json' 'seller-agreement.json'; do
+    has "$mode" "$s" || fail "a prompt lacks the x-deal-v1 step: $s"
+  done
+done
+echo "ok   rendered recipe: lexe and simulated prompts carry their own payment branch, on x-deal-v1"
 
 # What the model is sent through claude-acp (needs the non-root user: Claude Code refuses
 # bypassPermissions as root). Skipped where the image has no claude-acp adapter.

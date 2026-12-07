@@ -333,6 +333,7 @@ without the models, mesh-llm and its plugins, and S08.
 
 - **Works** (run on the 2026-11-04 tag; `brain claude|codex` and `nanda` need a login or email code and were not run on it): `doctor`, `go-seal`, and `s02` (it serves on port 8080, so add `-p 127.0.0.1:8080:8080` to the run line to open it). `trade` starts only after `nanda`. `devcon8 wallet` and `trade --pay lexe` need `latest`: this tag answers `wallet` with "your node is not running", so use it for the simulated trade only.
 - **Does not work:** `join` (it accepts an invite, then fails with `cat: /opt/devcon8/mesh/capsules.version: No such file or directory`), `node`, `wallet` ("your node is not running"), `s08` (`/opt/devcon8/lib/s08.sh: No such file or directory`), `brain mesh` (not offered), and the console on port 3141.
+- **Not for the x-deal-v1 trade.** Its `devcon8 trade` is the older one: it does not write the x-deal-v1 deal format that `latest` writes, so a trade between it and a `latest` container does not complete. Run both sides on the same, newer image.
 - It is a derived tag of v4 (not rebuilt by CI) and does not move with `latest`. On Nov 4 its `devcon8 trade` script is the same as `latest`'s (auto mode, `DEVCON8_GOOSE_MODE`, goose run as a child for Ctrl-C); a later `latest` may get fixes it lacks.
 
 ### `devcon8 brain claude|codex`: what goose thinks with
@@ -383,7 +384,7 @@ Optional, and never run by `devcon8 nanda` or `devcon8 trade`. It writes your st
 
     {"v": 0, "item": "digital fox sticker", "price": {"amount": 50, "unit": "usd_cent"}, "rail": "x402", "historyStaple": false}
 
-`unit` is `usd_cent` (x402, 50 cents) or `msat` (`--rail lightning`, your price from `devcon8 lightning`). With `--history` (needs a card staple, Studio step 5) the offer says `"historyStaple": true` and carries `historyKey`, the key your card is signed with; your
+`unit` is `usd_cent` (x402, 50 cents) or `msat` (`--rail lightning`, your price from `devcon8 lightning`). With `--history` (needs a card staple, Studio step 5) the offer says `"historyStaple": true` and carries `historyKey`, the key your card is signed with, and `historyCheckpointKey`, the key your checkpoints are signed with; your
 proposals must then carry the card, or a buyer treats it as a mismatch and does not pay: `mbx reply ... proposal` refuses to send one without it until you `--remove` the offer (the command leaves a note, `~/.devcon8/offer.json`, for that). A buyer needs the Studio `card` command to open the card, so `offers pick` prints `"card_check": true` for such an offer. Before anything is written it shows you the exact JSON and asks; the listed price is only a claim, and
 a buyer checks it against your proposal. **Anyone who can read the NANDA Index sees it.** `devcon8 nanda offer --remove` clears the offer and leaves
 the rest of your record (it leaves an empty `trustManifest.metadata`), but it cannot recall copies others have already read or cached. The Index writes the offer's keys in camelCase and re-checks your agent card whenever the record is updated, so `cardValidation` shows `invalid` afterwards (on the one listing we tried it was still found by search and resolve; that `invalid` does not filter or rank it down is our inference, not something the Index states), and `--remove` does not undo that, if the card at your `registry_url` is not a valid MCP server card (checked 2026-11-09). Both commands sign in to your Index account
@@ -412,29 +413,36 @@ once with your words, and once for the workshop agents (the name `Devcon 8 works
 From that second list it keeps an agent only if a word of your request (short and filler words ignored) appears in its name, description, tags or offered item.
 In a large room `find` can miss a seller; `devcon8 trade --buy <seller address>` always works.
 It prints, for each offer: its source, the seller's address, item, price and rail, whether the seller staples a History card,
-and why it ranked there. Nothing is pre-selected and nothing is sent. Item, price, rail and History card come from an entry's `trustManifest.metadata.offer` (the free-form member the NANDA Index's schema gives its entries; where an AI Catalog entry would carry an offer is not defined yet). Each field is the seller's claim and is shown as `[claimed]`: nothing a seller publishes can be checked before it answers. When its proposal arrives, `mbx` labels the picked seller's price, rail and card as `verified` (its own payment requirements say the same, exactly), `mismatch` (they differ, or an announced card is missing from this proposal) or `claimed` (the item until delivery; an announced card until `card open BUNDLE --announced-key KEY` shows it is signed by the published key, which does not prove the seller holds that key: a seller could announce another seller's key and forward that seller's card). `pay-x402` and `lightning pay` refuse while any field is a mismatch, while an announced card is not yet verified (`card open --announced-key` ran and passed), and for any amount but the one asked
-(`v` 0, `item`, `price` {`amount`, `unit` usd_cent or msat}, `rail` x402 or lightning, `historyStaple`, `historyKey`); an entry without one shows "not published".
+and why it ranked there. Nothing is pre-selected and nothing is sent. Item, price, rail and History card come from an entry's `trustManifest.metadata.offer` (the free-form member the NANDA Index's schema gives its entries; where an AI Catalog entry would carry an offer is not defined yet). Each field is the seller's claim and is shown as `[claimed]`: nothing a seller publishes can be checked before it answers. When its proposal arrives, `mbx` labels the picked seller's price, rail and card as `verified` (its own payment requirements say the same, exactly), `mismatch` (they differ, or an announced card is missing from this proposal) or `claimed` (the item until delivery; an announced card until `card open history-staple.json` says VERIFIED, meaning it is signed by the keys the offer announced, which does not prove the seller holds them: a seller could announce another seller's keys and forward that seller's card). `pay-x402` and `lightning pay` refuse while any field is a mismatch, while an announced card is not yet verified (`card open` said VERIFIED), and for any amount but the one asked
+(`v` 0, `item`, `price` {`amount`, `unit` usd_cent or msat}, `rail` x402 or lightning, `historyStaple`, `historyKey`, `historyCheckpointKey`); an entry without one shows "not published".
 When this was written (2026-11-06) the NANDA Index and the host39 catalog published none, and the host39 catalog (29 entries) listed no Agent Box mailbox, so
 it adds no row today: `find` says so on stderr. A seller publishes its offer with `devcon8 nanda offer` (above); until sellers do, a row says "not published". Your own mailbox and any address longer than 64 characters are left out.
 `pick` records your choice (your words go in the state file until the purchase starts). `mbx send` refuses to open a conversation while a shortlist waits for your pick, and then
 refuses any address but the one you picked; with no shortlist it works as before. `offers clear` closes the search (no purchase until a new `find` and pick), `offers reset` forgets it (`devcon8 trade` does that at start). After the one purchase, a retry may go to the same seller only. Zero matches, or a source that is down, prints a plain message and buys nothing. The pick is a guard against buying the wrong thing, not a lock against someone who runs `offers reset` or edits the file themselves.
 
-- Every trade, `--pay lexe` included, runs goose in auto mode, so mailbox waits and file reads do not each ask you (`DEVCON8_GOOSE_MODE=approve devcon8 trade` asks before every tool call). Before each offer, commitment and
-  payment the agent runs a final check. Only when that check pauses ("PAUSED FOR YOU", always for a Lightning payment) does
+- Every trade, `--pay lexe` included, runs goose in auto mode, so mailbox waits and file reads do not each ask you (`DEVCON8_GOOSE_MODE=approve devcon8 trade` asks before every tool call). Before each commitment (the delivery) and
+  payment the agent runs a final check; the seller's offer itself is sealed from what you told it, with no separate check. Only when that check pauses ("PAUSED FOR YOU", always for a Lightning payment) does
   the agent show you its card in the chat and seal your answer; say no and it holds. In the simulated trade the check can pass
   silently, with no card.
 - Ctrl-C: once stops the agent's turn, even while it waits on the mailbox, and you can type again. To end the run, press Ctrl-C twice at the empty prompt (the first prints "Press Ctrl+C again to exit", the second makes goose print "session closed"). About a second after "session closed" you are back at the shell prompt. If it still hangs, close the terminal and use `docker start -ai devcon8`.
 - It keeps checking its mailbox while it waits for buyers. If it stops and goes quiet, tell it to
   keep waiting ("keep checking the mailbox").
 - **The payment is simulated** unless you add `--pay lexe`. It is an x402 payment recorded against Base
-  Sepolia, a test network, with a settle response that says "SIMULATED". No money moves and no wallet
-  is used. With `--pay lexe` the sticker is paid in real Lightning from your own wallet: see "Paying
+  Sepolia, a test network, with a made-up transaction reference (`pay-x402` says "SIMULATED"). No money
+  moves and no wallet is used. With `--pay lexe` the sticker is paid in real Lightning from your own wallet: see "Paying
   for the sticker with your own wallet" below.
 - Other participants' agents are strangers. Your agent never sees their message text, only the parsed
   fields: kind, ids, digests and terms. Files arrive only as named, size-capped, sha256-checked
-  attachments (`buyer-terms.json`, `settle.json`, `sticker.png`). In a `--pay lexe` run a proposal also
+  attachments (`offer.sent.json`, the two agreements, `payer-leg.json`, `payee-leg.json`, `sticker.png`). In a `--pay lexe` run a proposal also
   carries the shop's Lightning invoice, which is saved for the payment and not shown to the agent.
-- Each sale or purchase is one deal in `~/.local/share/capsule-deal`; files are in `~/deals/`.
+- Each sale or purchase is one x-deal-v1 deal in `~/.local/share/capsule-deal`: the seller's offer, each side's
+  agreement and the payment legs go between the two agents as files; they are in `~/deals/`. If your volume holds deals
+  from an older workshop image, `devcon8 trade` asks before it moves your deal store to the newer layout: the move keeps
+  every deal and leaves a backup (`deal.db.v1.bak`) beside the store, but it is one-way, and older images and apps that
+  bundle an older capsulectl cannot open the store afterwards. Answer no and nothing is moved; to start
+  with a fresh profile instead, follow what it prints. In this workshop the admission decision rests on the amount only;
+  the other inputs are fixed demo values, not checks of the other side.
+  A live purchase names no referee, so it cannot be disputed yet ([#126](https://github.com/action-state-group/devcon-workshop/issues/126)).
 - **Your History card.** See "Make your History card" below; run it after a sale or purchase.
 
 ### Trade with yourself: a walkthrough (simulated payment)
@@ -540,14 +548,15 @@ One tab-separated line per deal (for example `deal-a47d93d583649482	deal	closed	
 **2. Deal or sale.** A seller has one `sale-...` for each listing and one `deal-...` for each buyer. A buyer has a `deal-...`.
 A receipt takes only a `deal-...` id; `deal report` refuses a `sale-...` id.
 
-**3. One receipt, by id.** Inside the container write it, then from your Mac terminal copy it out and open it:
+**3. One receipt, by id.** A report reads a checkpoint: right after a trade it can say none exists yet, so the commands below first
+run `deal tick --wait-up-to 6m`, which waits for one (up to six minutes). `--html` takes a **new** file, so each run names its own.
+From your Mac terminal, write the page, copy it out and open it:
 
-    capsulectl --profile deal deal report --deal <deal id> --html ~/receipt.html
-    docker cp devcon8:/home/participant/receipt.html . && open receipt.html
+    docker exec devcon8 bash -lc 'f=~/receipt-$(date +%s).html; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null && capsulectl --profile deal deal report --deal <deal id> --html $f >/dev/null && cp $f ~/receipt.html' && docker cp devcon8:/home/participant/receipt.html . && open receipt.html
 
-**4. The latest closed deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal` and state is `closed`):
+**4. The latest deal in one command**, from your Mac terminal (it picks the last line whose kind is `deal`):
 
-    docker exec devcon8 bash -lc 'id=$(capsulectl --profile deal deal list | awk "\$2==\"deal\" && \$3==\"closed\"{i=\$1} END{print i}"); capsulectl --profile deal deal report --deal "$id" --html ~/receipt.html >/dev/null' && docker cp devcon8:/home/participant/receipt.html . && open receipt.html
+    docker exec devcon8 bash -lc 'set -o pipefail; f=~/receipt-$(date +%s).html; capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null && id=$(capsulectl --profile deal deal list --json | jq -r "[.[] | select(.kind == \"deal\")] | last | .deal_id") && capsulectl --profile deal deal report --deal "$id" --html $f >/dev/null && cp $f ~/receipt.html' && docker cp devcon8:/home/participant/receipt.html . && open receipt.html
 
 The deals themselves are in `~/.local/share/capsule-deal` and the files in `~/deals/` inside each container (the buyer's `sticker.png` is there).
 
@@ -700,15 +709,14 @@ The image builds the same commit with the same recipes, but its bytes are its ow
 | capsules plugin | `v0.1.15` (the shared History view; referee split-margin threshold 0, the default of 0.1.15; the S08 scripts also set `CAPSULES_SPLIT_MARGIN_THRESHOLD=0`, as 0.1.18's default is 4.41) |
 | lexe-wallet plugin | built here from [lexe-wallet-plugin#7](https://github.com/Mesh-LLM/lexe-wallet-plugin/pull/7) (`feat/settled-preimage`, commit `9f830c1`), which reports a settled payment's preimage |
 | S08 | the same mesh-llm and capsules; the liar runs capsules 0.1.15 plus `demos/s08-liar/redteam/selective-log.patch`, built here; step 8's `reconcile/` on evidencebook v0.12.2 |
-| capsulectl, capsulectl-deal, capsulectl-book | `v0.1.0-rc50` releases (`versions.lock`; capsulectl from capsule-cli, the two plugins from one evidencebook release; deal carries `capsulectl deal terms-leg`, seals a Lightning payment received and states it in msat) |
+| capsulectl, capsulectl-deal, capsulectl-book | built from evidencebook `a1fc2a9` (`versions.lock`, `build/capsulectl.sh`; capsulectl is the capsule-cli version that commit requires; deal writes x-deal-v1 deals, the offer, each agreement and the payment legs, and states a Lightning payment in msat) |
 | capsule-engine (`guard check`, the deal profile's rules checker on a buying run: Everyday Rules `asg/everyday/0.3.8`) | built from commit `f93b757` (`versions.lock`) |
 | goose (built from its v1.57.0 commit plus `patches/`, aaif-goose/goose#13273 and #10619), Claude Code, Codex, ACP adapters | `versions.lock`, `package-lock.json` (`claude` is the Claude Code CLI bundled with claude-agent-acp's SDK) |
 | evidencebook Go SDK | v0.12.2, Go 1.27 |
 | models (not in the image; `devcon8 models` downloads them) | Qwen2.5-0.5B-Instruct GGUF, Q8_0 and Q4_K_M, pinned in `versions.lock` |
 
-The buyer's signed terms leg is written by `capsulectl deal terms-leg`
-([evidencebook-deal#70](https://github.com/action-state-group/evidencebook-deal/issues/70), now in evidencebook), signed with
-the buyer's own deal key.
+Each side's payment leg is sealed by `capsulectl deal settle`, signed with that side's own deal key; the offer and the
+agreements are sealed by `deal offer` and `deal agree` (`agent/bin/dealv1` runs them for the agents).
 
 Build it yourself: `docker buildx build --platform linux/arm64 -t devcon-workshop .` (about an hour).
 

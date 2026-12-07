@@ -103,15 +103,19 @@ if [ "${1:-}" = offer ]; then
     fi
     # The History card (Studio step 5) is announced only when asked for (--history), and then the seller's
     # proposals must carry it: a buyer treats an announced card that does not come as a mismatch and does not pay.
-    hist=false hkey=""
+    hist=false hkey="" ckey=""
     if [ "$history" = 1 ]; then
       staple=$HOME/studio/cards/stapled/history-staple.json
       if [ -s "$staple" ]; then hkey=$(jq -er '.staple.reply.responder' "$staple" 2>/dev/null) || hkey=""; fi
       [ -n "$hkey" ] || die "--history needs a card staple first (Studio step 5: card staple)"
+      # The buyer checks the staple under both keys, so publish only what passes here.
+      ckey=$(capsulectl profile show deal 2>/dev/null | jq -er '.Checkpoint.TrustedKeys[0]') || die "could not read your checkpoint key"
+      capsulectl verify --history "$staple" --counterparty-key "$hkey" --checkpoint-key "$ckey" >/dev/null 2>&1 \
+        || die "your card staple does not pass under your own keys: make a new one (Studio step 5: card staple)"
       hist=true
     fi
-    offer=$(jq -nc --arg i "digital fox sticker" --argjson p "$price" --arg r "$rail" --argjson h "$hist" --arg k "$hkey" \
-      '{v:0, item:$i, price:$p, rail:$r, historyStaple:$h} + (if $h then {historyKey:$k} else {} end)')
+    offer=$(jq -nc --arg i "digital fox sticker" --argjson p "$price" --arg r "$rail" --argjson h "$hist" --arg k "$hkey" --arg ck "$ckey" \
+      '{v:0, item:$i, price:$p, rail:$r, historyStaple:$h} + (if $h then {historyKey:$k, historyCheckpointKey:$ck} else {} end)')
     cat <<TXT
 This publishes the following in your public NANDA Index record, $addr. Anyone who can read the Index sees it,
 and it is the seller's claim: the listed price is advisory, and a buyer checks it against your proposal.

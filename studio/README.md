@@ -15,28 +15,31 @@ What it adds:
 - `devcon8-studio`, the same as `devcon8 trade` with the Studio recipe, and `devcon8-studio replay` (and `replay --live`, the same ten sales in the seller's live deal profile before its first trade, so the live trade makes eleven), which
   puts ten sample sticker sales in `~/studio/replay` (evidencebook's replay, at the commit pinned in
   `versions.lock`) for the first rehearsal.
-- `card make | staple | open`, the History card (demo step 5): `card make` writes the card and its page
-  (offline, from the bundle alone) under `~/studio/cards`; `card staple` writes the seller's staple and the
-  shared copy of its card for its next proposal; `card open FILE` is the buyer's side, which verifies a
-  received card and draws it. A card is as of a checkpoint cut after the holder was declared, and checkpoints
+- `card make | staple | open`, the History card (demo step 5): `card make` writes your card and its page
+  (offline, from the bundle alone) under `~/studio/cards`; `card staple` writes the seller's staple for its next
+  proposal, a history_card/2, which carries no deal counts; `card open FILE` is the buyer's side, which checks a
+  received staple against the two keys the picked offer announced and prints what was checked and what was not.
+  A card is as of a checkpoint cut after the holder was declared, and checkpoints
   are about five minutes apart, so run `card make` once early (it declares the holder), and use `--fresh` at step 5 so
   the live deal is counted (it waits up to seven minutes for a new checkpoint and says so).
 - `dispute DEAL --words TEXT` and `dispute show DEAL`, and `referee rule DEAL --buyer HOME --seller HOME` (demo
-  step 6). The buyer's agent seals a dispute note on a deal; the fixed referee makes one reconcile Result for
-  that deal (the buyer asks the seller for its copy, the seller answers, the buyer reconciles), checks it with
-  `deal terms-result --check` over both parties' copies, and seals one ruling in each store, the buyer's first.
-  Its rule is fixed (a demo rule, not a dispute policy): if the two parties' final closes name different amounts the price was not as offered, and
-  the ruling is for the buyer; if they match, for the seller. It rules on the price row only. For the price-changed sale, both stores then
-  read `Ruling <12 hex> on "price as offered": found for the buyer` on the receipt, and each History card counts
+  step 6). The buyer's agent seals a dispute on the seller's price row (`charged_as_agreed`) and writes the dispute file
+  to send; its words stay in a file on that device. A live purchase names no referee, so it cannot be disputed yet ([#126](https://github.com/action-state-group/devcon-workshop/issues/126));
+  the dispute and ruling run on the replayed sale. The fixed referee, the adjudicator the replay's offers name (its
+  own store, `~/studio/replay/referee`), has the seller take the dispute, reads each party's adjudicator copy of its
+  book, and seals one ruling that both parties keep (`deal receive`).
+  Its rule is fixed (a demo rule, not a dispute policy): if the buyer's own check of its payment against that row
+  failed (the price paid was not the price offered), the row was not met and the ruling goes against the seller, for
+  the buyer; if the check passed, it was met, for the seller. It rules on the payment row only. For the price-changed
+  sale, both stores then read `Ruling <12 hex> ... found for the buyer` on the report, and each History card counts
   it under "Everything on the card", Disputes (buyer: 1 raised, ended for the buyer; seller: 1 received, ended
   against the seller).
   The replay's price-changed sale is the one to dispute: `dispute sale` prints its id (the ids differ on every replay).
   The replayed sales live in `~/studio/replay/seller` and `~/studio/replay/buyer`, so a card that counts the ruling is made from there:
   `XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer` (and `seller` for the seller's), because `card make`
   alone reads the live profile. `dispute` and `dispute show` look in the live profile first and then in those two.
-  Besides those Disputes counts, the Result is the only change step 6 makes to the cards: on the buyer's card it counts
-  as stamped by both sides (1 of 10). The headline does not change: both cards still read "0 of 10 ... 10 we couldn't tell". Needs `capsulectl-deal` with dispute notes (rc36 or later).
-- `mbx` from this checkout, so a seller's proposal may carry `history-staple.json` and `history-card.bundle`.
+  Besides those Disputes counts, the Result is the only change step 6 makes to the cards. After the ruling the buyer's card still reads "0 of 10 ... 10 we couldn't tell"; the seller's reads "0 of 10 ... 1 didn't. 9 we couldn't tell". Needs `capsulectl-deal` v0.1.1 or later (the replay uses `deal tick --now`).
+- `mbx` from this checkout, so a seller's proposal may carry `history-staple.json`.
 
 ## Build
 
@@ -53,7 +56,7 @@ The build is local and pushes nothing.
 
 Inside the container: `devcon8 brain claude` (a Claude subscription login; no API key), `devcon8 nanda
 <your email>`, then `devcon8-studio replay` (once: it puts ten sample sticker sales in `~/studio/replay`;
-a second run changes nothing; if it fails, delete `~/studio/replay` and run `devcon8-studio replay` again), then `devcon8-studio`. Rehearsal pages and Result JSON land in
+a second run changes nothing; if it fails, delete `~/studio/replay` and run `devcon8-studio replay` again, with no goose running if it says `signal: killed`, which means the container ran out of memory), then `devcon8-studio`. Rehearsal pages and Result JSON land in
 `~/devcon8-studio` on your laptop (mounted at `~/studio`), so you open them from the browser.
 
 Which replay the walkthrough needs. Run both on the seller's agent right after setup, before step 3 and the first
@@ -104,7 +107,7 @@ container runs each one and what you should see.
 **What has been run by hand.** All six steps were run by hand, in order, except the parts listed at the end of this paragraph, on one image on 2026-11-06 (main `0f51d67`, Studio built by `studio/build.sh`, base `sha256:c05520c6…`, rc37). That run reused logged-in volumes
 with their deal data cleared and took about 25 minutes. Main has moved since: `lib/trade.sh`, `agent/recipes/studio.yaml`,
 `agent/bin/mbx` and `agent/bin/offers` changed in #83 and #85 (`--want`, a buyer search). So this walkthrough has **not**
-been run by hand on main's head, and the evidencebook-skills pin has moved to `584e603` since (the `paid_at` and `delivered_within_days` fixes), which no hand-run covered. The Studio layer builds on `STUDIO_BASE` in `studio/versions.lock` (`sha256:c05520c6…`), never on
+been run by hand on main's head, and the evidencebook-skills pin has moved since (`STUDIO_SKILLS_COMMIT` in `studio/versions.lock`), which no hand-run covered. The Studio layer builds on `STUDIO_BASE` in `studio/versions.lock` (`sha256:c05520c6…`), never on
 `latest`. Not run by hand: the staple and the $0.60 stop on a second trade (including the `--pay lexe` staple), amd64, the codex brain, the buyer's `--want` search and the "buy again" prompts for the second trade (added from the recipe, not from a run). The card and
 agent sentences quoted below come from the 2026-11-06 run, except the two marked as expected output; the offer-card wording comes from the deal plugin, not from this repository.
 
@@ -142,7 +145,7 @@ To show the ten sales (each sale also has a second `sale-…` row, which this fi
 
     XDG_CONFIG_HOME=~/studio/replay/seller capsulectl --profile deal deal list --json | jq -r 'map(select(.kind=="deal"))|sort_by(.opened_at)[]|.summary.text'
 
-Expect ten lines, Buyer 1 to Buyer 10, all `completed`.
+Expect ten lines, each `fox sticker · counterparty: no name recorded (key only) · $… in the offer · open`.
 
 The buyer, in a second Mac terminal. Make the folder first, as yourself, or Docker creates it owned by root:
 
@@ -166,7 +169,7 @@ walkthrough never uses it.
 | Step | You say | You should see |
 |---|---|---|
 | 1 Look | Judge my last ten sales under terms that say: paid before delivery, delivered within a day of payment, price as offered. | 9 of 10 came through; one sale missed on price as offered; a page you can open |
-| 2 Change | Make it within two days, not one. | The two versions compared row by row, with both digests |
+| 2 Change | Make it within two days, not one. | The two versions compared row by row (their digests are in the tool output) |
 | 3 Switch on | Use these terms on my sales. Then: Yes, switch them on. | Confirms once, then pins the pack digest |
 | 4 Sell | Yes, start selling stickers now. | Goose waits for buyers |
 
@@ -174,9 +177,8 @@ For step 4, then run in the buyer container, with the address the seller's agent
 
     devcon8-studio --buy <the seller's address>
 
-The seller's offer card reads: `Why I'm asking: your rule "The price was the price offered" is checked at the commit.`
-Answer `Yes, go ahead.` A clean commit shows no card. To show the rule stopping a sale, tell the seller's goose to commit a
-second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The expected card (not seen in a hand-run) reads: `Why I stopped: your rule "The price was the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
+If either agent stops to ask during this clean sale, read why, then answer `Yes, go ahead.` A clean commit shows no card on the seller's side. To show the rule stopping a sale, tell the seller's goose to commit a
+second trade at $0.60, then press Ctrl-C in the buyer container and ask its goose to buy again (the seller only creates a second deal when a new request arrives). The card names the rule as your terms name it, for example: `Why I stopped: your rule "Price as offered - the accepted price matched the price offered" did not hold (the commit was $0.60, the offer $0.50); the terms changed since you agreed.`
 
 **Ctrl-C.** A goose that is waiting on the mailbox (the seller's while it sells, the buyer's after its purchase) needs one
 Ctrl-C before a new request, or the request may go unanswered. To end a run, press Ctrl-C twice at the empty prompt.
@@ -190,11 +192,16 @@ In each container (seller and buyer), press Ctrl-C once and say:
 This waits for the next checkpoint, up to seven minutes (about 5 minutes in the run). Expect the seller's card to count
 11 provided and the buyer's 1 bought. Both read "we couldn't tell", because these deals have no Result.
 
-To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Expected output (not seen in a hand-run): `card: signed by key …, and the bundle's card is the stapled card. Not checked: that this key is the seller's.`
+To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so `card open` prints: `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`. Bought by address, the card cannot be checked, so the agree command stops, and the buyer's goose is told to show you that result and ask whether to go on; for example, you answer: `Yes, go ahead.` The command takes your answer as the goose passes it on; it cannot tell that you gave it.
+
+To see it verified, publish the seller's offer with the card (`devcon8 nanda offer --history`, after `card staple`), and have the buyer's goose find and pick that offer (`offers find`, then `offers pick`) before it buys. Expect (not seen in a hand-run): `History card: VERIFIED against the seller's offer.`
 
 ### Step 6: dispute and ruling
 
 Everything runs in the seller container, because the replay stores are there. Do not run a replay in the buyer container.
+If an earlier rehearsal already ruled on the sale, first end any goose in this container, then run
+`rm -rf ~/studio/replay ~/studio/disputes ~/studio/rulings && devcon8-studio replay`. This deletes the earlier
+rehearsal's sample sales, dispute and ruling.
 
 1. Open a second shell in the seller container and start a second goose, which acts as the buyer. Its dispute lands on the replayed buyer's store (`~/studio/replay/buyer`), not on a separate buyer identity:
 
@@ -210,19 +217,19 @@ Everything runs in the seller container, because the replay stores are there. Do
 
    `dispute sale` prints the id of the price-changed sale (the ids differ on every replay). Ask each goose
    `What became of the dispute?` Before the referee runs, both answer "Nothing is ruled on <deal> yet"; afterwards both
-   answer `The referee ruled on the dispute over "price as offered": found for the buyer. Ruling ….` A second
-   `referee rule` on the same deal is refused: `a deal is ruled on once`.
+   answer `The referee ruled on the dispute over "charged as agreed": found for the buyer. Ruling ….` A second
+   `referee rule` on the same deal seals nothing new and prints the same ruling.
 
 3. Make the cards from the replay stores (plain `card make` reads the live profile):
 
        XDG_CONFIG_HOME=~/studio/replay/buyer card make --fresh buyer
        XDG_CONFIG_HOME=~/studio/replay/seller card make --fresh seller
 
-   The buyer's card shows 1 dispute raised, ended for them, and stamped by both sides 1 of 10. The seller's shows
+   Open each page and look under "Everything on the card", Disputes. The buyer's card shows 1 dispute raised, ended for them. The seller's shows
    1 received, ended against them.
 
-Say two things when recording: both cards still read "10 we couldn't tell", with the dispute under Disputes, so do not say
-the disputed sale's entry reads from a Result; and `card open` proves the signature and the binding, not that the key is the seller's.
+Say two things when recording: the buyer's card reads "0 of 10 ... 10 we couldn't tell" and the seller's
+"0 of 10 ... 1 didn't. 9 we couldn't tell", with the dispute under Disputes on both; and `card open` checks the card against the keys the seller announced for it; it does not prove the seller holds them.
 
 ### Known problems
 

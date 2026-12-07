@@ -21,9 +21,9 @@ if [ "${1:-}" = replay ] && [ "${2:-}" = --live ] && [ $# -eq 2 ]; then
   [[ ${n:-} =~ ^[0-9]+$ ]] || { echo "devcon8-studio: could not read the live deal profile, so it is not touched" >&2; exit 1; }
   [ "$n" -eq 0 ] || { echo "devcon8-studio: the live deal profile already holds $n deals; --live replays into an empty one only. To start over, move ~/.local/share/capsule-deal and the 'deal' profile aside (capsulectl profile --help)" >&2; exit 1; }
   mkdir -p "$home"
-  # The buyer's half goes to a scratch folder: the live buyer is another agent with its own store.
-  bash "$D/studio/replay/scripts/studio-replay.sh" "$D/studio/replay/testdata/studio/sticker-trades.json" \
-    "${XDG_CONFIG_HOME:-$HOME/.config}" "$home/live-buyer-half" >"$home/replay-live.log" \
+  # The buyer's half and the referee go to scratch folders: the live buyer is another agent with its own store.
+  bash "$D/studio/replay/scripts/studio-replay-v1.sh" seed "$D/studio/replay/testdata/studio/sticker-trades.json" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}" "$home/live-buyer-half" "$home/live-referee-half" >"$home/replay-live.log" \
     || { echo "devcon8-studio: the replay failed (see $home/replay-live.log); it may have left deals in the live profile" >&2; exit 1; }
   : >"$mark"
   echo "Ten sample sticker sales are in your live deal profile; your first trade makes eleven."
@@ -36,13 +36,20 @@ if [ "${1:-}" = replay ]; then
     n=$(XDG_CONFIG_HOME=$home/seller capsulectl --profile deal deal list --json 2>/dev/null | jq '[.[] | select(.kind == "deal")] | length' 2>/dev/null) || true
     n=${n:-0}
     [ "$n" -ge 10 ] || { echo "devcon8-studio: $home holds $n past sales, not ten; delete $home and run devcon8-studio replay again" >&2; exit 1; }
+    if [ ! -d "$home/referee" ] || [ ! -d "$home/buyer" ] || ! grep -Eq '^deal-[0-9a-f]{16}$' "$home/disputable" 2>/dev/null || [ ! -e "$home/seller-price-row" ]; then
+      echo "devcon8-studio: $home was made by an older replay (it has no buyer, referee, disputed sale or charged_as_agreed row); delete $home and run devcon8-studio replay again" >&2; exit 1
+    fi
     echo "The ten sample sticker sales are already in $home/seller; nothing to do."
     exit 0
   fi
   capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
   mkdir -p "$home"
-  bash "$D/studio/replay/scripts/studio-replay.sh" "$D/studio/replay/testdata/studio/sticker-trades.json" \
-    "$home/seller" "$home/buyer" >"$home/replay.log" || { echo "devcon8-studio: the replay failed (see $home/replay.log); delete $home and run devcon8-studio replay again" >&2; exit 1; }
+  # The seller, the buyer and the referee each get their own store; the referee rules on the one disputed sale (`referee rule`).
+  bash "$D/studio/replay/scripts/studio-replay-v1.sh" seed "$D/studio/replay/testdata/studio/sticker-trades.json" \
+    "$home/seller" "$home/buyer" "$home/referee" >"$home/replay.log" || { echo "devcon8-studio: the replay failed (see $home/replay.log); delete $home and run devcon8-studio replay again. If a line above says \"signal: killed\", the container ran out of memory: end the running goose sessions (Ctrl-C twice at the empty prompt) before you run it again." >&2; exit 1; }
+  tail -n 1 "$home/replay.log" | jq -r .disputable >"$home/disputable"
+  grep -Eq '^deal-[0-9a-f]{16}$' "$home/disputable" || { rm -f "$home/disputable"; echo "devcon8-studio: the replay named no disputed sale (see $home/replay.log)" >&2; exit 1; }
+  : >"$home/seller-price-row"  # these sales carry the row step 6 disputes, charged_as_agreed
   echo "Ten sample sticker sales are in $home/seller (the buyer's side is in $home/buyer)."
   exit 0
 fi

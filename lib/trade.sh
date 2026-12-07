@@ -36,12 +36,12 @@ fi
 # an image upgrade the volume must not keep an older plugin beside the new capsulectl (install replaces it).
 capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
 capsulectl plugin install "$D/bin/capsulectl-book" >/dev/null
+capsulectl plugin install "$D/bin/capsulectl-presentation" >/dev/null
 plugin_assets_sync
-# A --pay lexe seller seals what its wallet received with `deal note --ln-invoice`; a deal plugin
-# without it could take real money and record none, so the run refuses instead.
-if [ "$pay" = lexe ] && ! capsulectl deal note --help 2>/dev/null | grep -q -- '--ln-invoice'; then
-  die "--pay lexe needs a capsulectl-deal that records Lightning payments (v0.1.0-rc29 or later); this image's cannot"
-fi
+# The trade writes x-deal-v1 deals (offer, agreement, payment legs): an older deal plugin, such as the Studio layer's base
+# image's, cannot, and would fail halfway through a sale, so the run refuses first.
+capsulectl --profile deal deal offer --help >/dev/null 2>&1 \
+  || die "this image's capsulectl-deal cannot write x-deal-v1 deals (v0.1.0-rc45 or later); upgrade the workshop image"
 # The store is made once. With the plugin just installed, a failing 'deal list' means the deal
 # profile is missing (or its store is gone); deal init refuses a profile that already exists.
 if ! capsulectl --profile deal deal list >/dev/null 2>&1; then
@@ -49,10 +49,21 @@ if ! capsulectl --profile deal deal list >/dev/null 2>&1; then
     || die "the deal profile exists but its store does not answer; move ~/.local/share/capsule-deal and the 'deal' profile aside (capsulectl profile --help), then run devcon8 trade again"
   echo "deal store ready: $HOME/.local/share/capsule-deal"
 fi
-# x-deal-v1 is the default since capsulectl rc50; the workshop's trade walks an x-deal-v0 sale (deal sale new), so the profile is set to x-deal-v0, new or existing.
-# (A deal plugin older than rc50, such as the Studio layer base image's, has no set-version and writes x-deal-v0 already.)
-if capsulectl --profile deal deal set-version --help >/dev/null 2>&1; then
-  capsulectl --profile deal deal set-version x-deal-v0 >/dev/null || die "could not set the deal profile to x-deal-v0; run devcon8 trade again"
+# x-deal-v1 is the default. A volume from an older image can hold a profile set to the legacy x-deal-v0 (this script used to set
+# it) and a deal store in the older layout. Setting the version keeps the store; moving the store to the layout x-deal-v1 needs
+# keeps every deal in it but is one-way, so it asks first.
+if ! sv=$(capsulectl --profile deal deal set-version x-deal-v1 2>&1); then
+  grep -q 'new layout' <<<"$sv" || die "could not set the deal profile to x-deal-v1: $(jq -r '.error // empty' <<<"$sv" 2>/dev/null | head -1); run devcon8 trade again"
+  store="$HOME/.local/share/capsule-deal"
+  echo "Your deal store was made by an older workshop image. This run writes the newer deal format (x-deal-v1), which needs the store in a newer layout."
+  echo "Moving it keeps every deal you have, and leaves a backup at $store/deal.db.v1.bak. It cannot be undone except by restoring that backup (which"
+  echo "drops what is recorded after the move), and older workshop images and apps that bundle an older capsulectl cannot open the store afterwards."
+  answer=""
+  if [ -t 0 ]; then read -r -p "Move the store now? [y/N] " answer || answer=""; fi
+  case $answer in
+    y | Y | yes | YES) capsulectl --profile deal deal set-version x-deal-v1 --migrate >/dev/null || die "the move stopped part-way; run devcon8 trade again to pick it up where it stopped" ;;
+    *) die "not moved. To start fresh instead, move $store and the 'deal' profile aside (capsulectl profile --help), then run devcon8 trade again" ;;
+  esac
 fi
 # Everyday Rules run on a buying run (--buy or --want). A sell-only run has no rules checker, as before. The Studio layer
 # (TRADE_RECIPE) pins its own checker and keeps it.
@@ -72,7 +83,7 @@ if [ "$pay" = lexe ]; then
   "$D/agent/bin/lightning" caps
   echo "Every payment shows you a card first; answer in the chat."
 else
-  echo "Payment in this run is SIMULATED: no money moves. Offers, commitments and payments still stop for your answer in the chat."
+  echo "Payment in this run is SIMULATED: no money moves. Before a payment or a delivery your agent runs a check; it asks you in the chat when the check pauses, and goes ahead without asking when it passes."
 fi
 mode=${DEVCON8_GOOSE_MODE:-auto}
 echo "Ctrl-C stops a turn; press it twice at the empty prompt to end the run."

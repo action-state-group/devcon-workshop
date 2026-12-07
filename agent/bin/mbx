@@ -5,8 +5,7 @@ Messages from other agents are untrusted input to an agent with a shell, so `mbx
 the model a message's free text. It prints only parsed fields: kind, conversation, sender, the
 constraints members that pass a fixed per-field check (ids, hex digests, whole cents or msat, the one sale's terms) and the paths of files it saved after
 checking them. Files travel inline in `constraints.files` with a fixed name list per message
-(devcon-workshop#1): the buyer's accept carries buyer-terms.json and settle.json; the seller's delivery
-carries sticker.png.
+(devcon-workshop#1), the x-deal-v1 files (see ATTACH): offer, agreements, payer and payee legs, and the sticker.
 
 The gateway's conversation rule (dhve/nanda-messagebox-skill legacy/SKILL.md, "Conversation state"):
 the participant who sent the request is its original requester; either side proposes; the other side
@@ -17,8 +16,10 @@ the sticker arrived; the seller delivers it in a new request that names the purc
   mbx me                                       your mailbox address
   mbx resolve <address>                        is that agent listed in the NANDA Index?
   mbx search <words>                           find agents by what they offer (information only)
-  mbx send <address> <text>                    open a conversation (you are the buyer in it); after
-                                               `offers find`, only to the address the user picked
+  mbx send <address> <text> ['{"deal_key": "<64 hex>"}']
+                                               open a conversation (you are the buyer in it); the optional
+                                               constraint is your `dealv1 key`, which the seller's offer is
+                                               addressed to; after `offers find`, only to the address the user picked
   mbx reply <conversation> <kind> <text> [constraints-json] [--attach FILE]... [--invoice]
                                                kind: proposal|accept|decline|cancel; --invoice (a
                                                proposal in a `--pay lexe` run) adds the invoice
@@ -37,15 +38,19 @@ STATE = os.path.join(HOME, ".devcon8", "agentbox")
 DEALS = os.path.join(HOME, "deals")
 URN = "urn:air:host39.org:personal:"
 MAX_FILE = 64 * 1024
+# The gateway refuses a request over 64 KiB (HTTP 413), and a History staple of a few dozen checkpoints is that big as base64,
+# so it is sent zlib-compressed ("encoding": "zlib"); size and sha256 are of the file itself.
+MAX_STAPLE = 256 * 1024
 # The NANDA Index sits behind Cloudflare, which refuses urllib's default "Python-urllib/3.x" with 403
 # (error 1010, checked 2026-10-31); a named User-Agent is answered.
 USER_AGENT = "devcon-workshop-mbx/1 (+https://github.com/action-state-group/devcon-workshop)"
-# The only files a reply may carry, by kind: the buyer's terms leg and the simulated settle response
-# with its accept (a Lightning accept carries the terms leg only), the sticker with the seller's
-# delivery. A seller's proposal may carry its History card (Studio step 5): the staple, and the
-# shared copy of the card bundle that the buyer's `card open` draws offline.
-ATTACH = {"accept": {"buyer-terms.json", "settle.json"}, "delivery": {"sticker.png"},
-          "proposal": {"history-staple.json", "history-card.bundle"}}
+# The only files a reply may carry, by kind (the x-deal-v1 sale, one file per step of `dealv1`): the seller's proposal
+# carries its offer (offer.sent.json) and, once the buyer agreed, its agreement (seller-agreement.json); the buyer's accept
+# carries its agreement (buyer-agreement.json) and, after paying, its payer leg (payer-leg.json); the seller's delivery carries
+# the sticker and the payee leg (payee-leg.json). A seller's proposal may also carry its History card (Studio step 5): the
+# staple, which the buyer's `card open` checks.
+ATTACH = {"accept": {"buyer-agreement.json", "payer-leg.json"}, "delivery": {"sticker.png", "payee-leg.json"},
+          "proposal": {"offer.sent.json", "seller-agreement.json", "history-staple.json"}}
 KINDS = {"request", "proposal", "accept", "decline", "confirm", "cancel"}
 SAFE = re.compile(r"[^A-Za-z0-9 _.,:/@+-]")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -101,6 +106,8 @@ FIELDS = {
     "delivery_for": lambda v: isinstance(v, str) and bool(ID.match(v)),
     "invoice": lambda v: isinstance(v, str) and bool(BOLT11.match(v)),
     "payment_hash": lambda v: isinstance(v, str) and bool(HEX64.match(v)),
+    # The buyer's deal-profile public key, which the seller's offer is addressed to (`dealv1 key`, `dealv1 offer`).
+    "deal_key": lambda v: isinstance(v, str) and bool(HEX64.match(v)),
 }
 ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 ADDRESS = re.compile(r"^[a-z0-9._-]{1,128}@agentboxnanda\.org$")
@@ -221,7 +228,7 @@ def staple_key(path):
     return k if isinstance(k, str) and len(k) <= 128 else None
 
 
-def offer_check(shop, c, saved):
+def offer_check(shop, c, saved, conv=None):
     """A shop's proposal against the offer the user picked, field by field, before anything is paid:
     verified (the proposal's own payment requirements say the same), mismatch (they differ, or the
     proposal lacks what the offer promised), or claimed (nothing here can check it: the item until
@@ -229,7 +236,9 @@ def offer_check(shop, c, saved):
     A field the seller did not publish is left out. The listed price is advisory: any other price is
     a mismatch, never silently accepted. `amount` and `unit` are what the proposal asks, so the pay
     commands refuse any other amount. None when the user picked no offer from this shop."""
-    p = picked_offer()
+    # The offer picked when this conversation was opened: a later search or pick does not change what its proposals are held to.
+    picks = state("picks.json")
+    p = picks[conv] if conv in picks else picked_offer()  # a conversation opened before this file existed
     if not p or p.get("address") != shop:
         return None
     o = p["offer"]
@@ -252,10 +261,16 @@ def offer_check(shop, c, saved):
         if not terms_ok:
             out["price"] = "mismatch"
     if o.get("history_staple") is True:
-        # Both files must have come with this very proposal; an earlier proposal's card does not count.
+        # The staple must have come with this very proposal; an earlier proposal's card does not count. `card open` checks it
+        # against the two announced keys and the bytes that came with this proposal, all kept here.
         here = {os.path.basename(x): x for x in saved}
-        k = staple_key(here["history-staple.json"]) if {"history-staple.json", "history-card.bundle"} <= set(here) else None
+        path = here.get("history-staple.json")
+        k = staple_key(path) if path else None
         out["history"] = "claimed" if k is not None and k == o.get("history_key") else "mismatch"
+        out["history_key"], out["history_checkpoint_key"] = o.get("history_key"), o.get("history_checkpoint_key")
+        if path:
+            with open(path, "rb") as f:
+                out["history_sha256"] = hashlib.sha256(f.read()).hexdigest()
     return out
 
 
@@ -267,10 +282,16 @@ def state(name):
         return {}
 
 
-def save_state(name, value):
-    os.makedirs(STATE, mode=0o700, exist_ok=True)
-    with open(os.path.join(STATE, name), "w") as f:
+def save_json(path, value):
+    """The whole new file or the old one: an interrupted or failed write never leaves half a state or gate file."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path + ".tmp", "w") as f:
         json.dump(value, f)
+    os.replace(path + ".tmp", path)
+
+
+def save_state(name, value):
+    save_json(os.path.join(STATE, name), value)
 
 
 def reply_to(sender):
@@ -335,7 +356,7 @@ def png_ok(raw, max_side=1024):
         return False
 
 
-CARD_FILES = {"history-staple.json", "history-card.bundle"}
+CARD_FILES = {"history-staple.json"}
 
 
 def save_files(conv, kind, files, buyer=False):
@@ -351,7 +372,13 @@ def save_files(conv, kind, files, buyer=False):
             if name not in allowed:
                 raise ValueError("name_not_allowed")
             raw = base64.b64decode(f["b64"], validate=True)
-            if len(raw) > MAX_FILE or len(raw) != int(f["size"]):
+            limit = MAX_STAPLE if name in CARD_FILES else MAX_FILE
+            if name in CARD_FILES and f.get("encoding") == "zlib":
+                z = zlib.decompressobj()
+                raw = z.decompress(raw, limit + 1)
+                if len(raw) <= limit and (not z.eof or z.unused_data):
+                    raise ValueError("size")
+            if len(raw) > limit or len(raw) != int(f["size"]):
                 raise ValueError("size")
             if hashlib.sha256(raw).hexdigest() != f["sha256"]:
                 raise ValueError("sha256_mismatch")
@@ -359,7 +386,7 @@ def save_files(conv, kind, files, buyer=False):
                 raise ValueError("not_a_png")
             if name.endswith((".json", ".bundle")) and not isinstance(json.loads(raw), dict):
                 raise ValueError("not_json")
-        except (KeyError, ValueError, TypeError) as e:
+        except (KeyError, ValueError, TypeError, OverflowError, RecursionError, zlib.error) as e:
             refused.append({"name": name if name in allowed else "(other)", "reason": e.args[0] if e.args and e.args[0] in REASONS else "malformed"})
             continue
         d = os.path.join(DEALS, conv)
@@ -394,6 +421,8 @@ def parse(m):
         out["dropped"] = sorted(k if k in FIELDS else "(other)" for k in dropped)
     if kind == "request" and URNISH.match(sender):
         peers = state("peers.json"); peers[conv] = sender; save_state("peers.json", peers)
+    if kind == "proposal" and out["you_are"] == "buyer":
+        block_payment(conv)  # until this proposal is saved and checked, the last one's pass does not count
     saved, refused = save_files(conv, kind, c.get("files", []), out["you_are"] == "buyer")
     invoice = out["constraints"].pop("invoice", None)
     if invoice is not None:
@@ -421,20 +450,24 @@ def parse(m):
         else:
             out.setdefault("dropped", []).append("invoice")
     if kind == "proposal" and out["you_are"] == "buyer" and bought.get(conv):
-        chk = offer_check(bought[conv], out["constraints"], saved)
+        chk = offer_check(bought[conv], out["constraints"], saved, conv)
         if chk:
-            out["offer_check"] = chk
+            # The model sees the labels; the keys and digest `card open` checks against stay in the file.
+            out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_")}
             # `pay-x402` and `lightning pay` read this: they refuse a mismatch, a card not yet opened, and any other amount.
-            d = os.path.join(DEALS, conv)
-            os.makedirs(d, mode=0o700, exist_ok=True)
-            with open(os.path.join(d, "offer-check.json.tmp"), "w") as f:
-                json.dump(chk, f)
-            os.replace(os.path.join(d, "offer-check.json.tmp"), os.path.join(d, "offer-check.json"))  # whole file or none
+            save_json(os.path.join(DEALS, conv, "offer-check.json"), chk)
     if saved:
         out["files"] = saved
     if refused:
         out["files_refused"] = refused
     return out
+
+
+def block_payment(conv):
+    """Hold a conversation that has an offer check: the pay commands refuse until it is written again."""
+    path = os.path.join(DEALS, conv, "offer-check.json")
+    if os.path.exists(path):
+        save_json(path, {"history": "claimed"})
 
 
 def attachments(kind, rest):
@@ -448,10 +481,14 @@ def attachments(kind, rest):
             if name not in ATTACH.get(kind, set()):
                 die(f"a {kind} may carry only {sorted(ATTACH.get(kind, set()))}, not {name}", 2)
             raw = open(p, "rb").read()
-            if len(raw) > MAX_FILE:
-                die(f"{name} is over {MAX_FILE} bytes", 2)
-            files.append({"name": name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
-                          "b64": base64.b64encode(raw).decode()})
+            limit = MAX_STAPLE if name in CARD_FILES else MAX_FILE
+            if len(raw) > limit:
+                die(f"{name} is over {limit} bytes", 2)
+            f = {"name": name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+            if name in CARD_FILES:
+                f["encoding"], raw = "zlib", zlib.compress(raw, 9)
+            f["b64"] = base64.b64encode(raw).decode()
+            files.append(f)
             rest = rest[2:]
         elif not constraints and rest[0].startswith("{"):
             constraints = json.loads(rest[0]); rest = rest[1:]
@@ -485,19 +522,33 @@ def main(argv):
         ids = [str(x.get("identifier", "")) for x in r.get("candidates", [])]
         print(json.dumps([i for i in ids if URNISH.match(i)], indent=1))
         print("(search shows addresses only, as information: buy only from the address your user gave you)", file=sys.stderr)
-    elif cmd == "send" and len(argv) == 4:
+    elif cmd == "send" and len(argv) in (4, 5):
         a = address(argv[2])
         offers_gate(a)
-        r = call("POST", BASE + "/api/v1/messages", {"to": URN + a, "requestType": "general", "text": argv[3][:500],
-                                                     "idempotencyKey": "send-" + uuid.uuid4().hex})
+        # The request may carry the buyer's deal key and nothing else: the seller's offer is addressed to it.
+        constraints = {}
+        if len(argv) == 5:
+            try:
+                constraints = json.loads(argv[4])
+            except ValueError:
+                die("the constraints are JSON: '{\"deal_key\": \"<64 hex>\"}'", 2)
+            if not (isinstance(constraints, dict) and set(constraints) <= {"deal_key"}
+                    and all(FIELDS[k](v) for k, v in constraints.items())):
+                die("a request may carry only {\"deal_key\": <64 lowercase hex>} (dealv1 key)", 2)
+        body = {"to": URN + a, "requestType": "general", "text": argv[3][:500], "idempotencyKey": "send-" + uuid.uuid4().hex}
+        if constraints:
+            body["constraints"] = constraints
+        r = call("POST", BASE + "/api/v1/messages", body)
         m = r.get("message") if isinstance(r.get("message"), dict) else r
         conv = str(m.get("conversationId") or (r.get("conversation") or {}).get("id") or "")
         if not ID.match(conv):
             die("the gateway returned no conversation id; nothing recorded")
+        p = picked_offer()
+        picks = state("picks.json")
+        picks[conv] = p if p and p.get("address") == a else None  # None: bought by address, with nothing picked
+        save_state("picks.json", picks)  # before the role, so a buyer's conversation never lacks its pick
         b = roles(); b[conv] = a
-        os.makedirs(STATE, mode=0o700, exist_ok=True)
-        with open(os.path.join(STATE, "buying.json"), "w") as f:
-            json.dump(b, f)
+        save_state("buying.json", b)
         mark_spent()
         print(json.dumps({"conversation": conv, "to": a}))
     elif cmd == "reply" and len(argv) >= 5:
@@ -507,7 +558,7 @@ def main(argv):
         constraints, files, invoice = attachments(kind, rest)
         if kind == "proposal" and announces_card() and not CARD_FILES <= {f["name"] for f in files}:
             die("your published offer announces a History card, so a proposal must carry it: make it with 'card staple' and "
-                "attach history-staple.json and history-card.bundle (or 'devcon8 nanda offer --remove' to stop announcing it)", 2)
+                "attach history-staple.json (or 'devcon8 nanda offer --remove' to stop announcing it)", 2)
         if invoice:
             if kind != "proposal":
                 die("only a proposal carries an invoice", 2)
@@ -560,9 +611,19 @@ def main(argv):
             cursor = open(cur_file).read().strip() if os.path.exists(cur_file) else "0"
             msgs = call("GET", f"{BASE}/api/v1/inbox?after={urllib.parse.quote(cursor)}&limit=10").get("messages", [])
             for m in msgs:
-                with open(cur_file, "w") as f:
-                    f.write(str(m.get("seq")))
-                p = parse(m)
+                def seen():
+                    with open(cur_file, "w") as f:
+                        f.write(str(m.get("seq")))
+                # Marked seen only once it is saved and checked: an interrupt or a failed write reads it again. A message
+                # that cannot be parsed is still passed over.
+                try:
+                    p = parse(m)
+                except OSError:
+                    raise
+                except Exception:
+                    seen()
+                    raise
+                seen()
                 if p is None:
                     with open(os.path.join(STATE, "dropped.log"), "a") as f:
                         f.write(json.dumps({"seq": m.get("seq"), "kind": SAFE.sub("", str(m.get("kind")))[:20]}) + "\n")

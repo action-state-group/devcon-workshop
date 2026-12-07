@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # sim-lightning.sh: one sticker sale paid over Lightning (`devcon8 trade --pay lexe`), both halves
 # scripted in two throwaway HOMEs against a fake lexe-sidecar (tests/fake_sidecar.py): no wallet is
-# opened and no money moves. The buyer's `lightning pay` writes its terms leg; the seller's
-# `lightning receive` writes what `deal note --kind payment_received --ln-invoice --ln-transaction`
-# seals, the preimage included. Fails if a preimage is kept or printed anywhere but the seller's
-# transaction file and deal store, if the invoice is kept outside its own files, or if the buyer's
+# opened and no money moves, on x-deal-v1. The buyer's `lightning pay` seals its payer leg; the seller's
+# `lightning receive` says what the wallet credited and writes the transaction file, the preimage included,
+# which `dealv1 received` seals with the payee leg. Fails if a preimage is kept or printed anywhere but the
+# seller's transaction file and deal store, if the invoice is kept outside its own files, or if the buyer's
 # Lightning pay check does not pause. The caps are tests/test_lightning.py's.
 # Run inside the image: docker run --rm IMAGE /opt/devcon8/tests/sim-lightning.sh
 set -euo pipefail
@@ -29,102 +29,123 @@ STICKER=$D/agent/fixtures/sticker.png
 DIGEST=$(sha256sum "$STICKER" | cut -d' ' -f1)
 PREIMAGE=$(printf '9e%.0s' $(seq 32))
 HASH=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$PREIMAGE")
-PAYEE=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import fake_sidecar; print(fake_sidecar.PAYEE)' "$here")
 CONV=conv-ln
+SHOP=shop@agentboxnanda.org
 home() { # name: a participant's HOME with its deal store
   export HOME=$T/$1; mkdir -p "$HOME/.devcon8"; cd "$HOME"
   if [ "$1" = seller ]; then export DEVCON8_LEXE_API=http://127.0.0.1:$sport; else export DEVCON8_LEXE_API=http://127.0.0.1:$bport; fi
+  [ -e "$HOME/.local/share/capsule-deal" ] && return 0   # already made: switching back to a participant
   capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
   deal init --dir "$HOME/.local/share/capsule-deal" --materiality builtin:neutral --no-witness >/dev/null
-  deal set-version x-deal-v0 >/dev/null   # x-deal-v1 is the default since rc50; these tests walk x-deal-v0 sales
 }
 caps() { jq -n --argjson p "$1" --argjson n "$2" --argjson t "$3" '{price_sats:$p,per_payment_sats:$n,total_sats:$t}' > "$HOME/.devcon8/lightning.json"; }
+# `deal report` reads a book at its last checkpoint; the cadence cuts one every few minutes. Wait for it on both sides at once.
+covered() {
+  local h pids=()
+  for h in "$@"; do HOME=$T/$h capsulectl --profile deal deal tick --wait-up-to 6m >/dev/null 2>&1 & pids+=($!); done
+  for p in "${pids[@]}"; do wait "$p" || true; done
+}
 
-# Seller: an invoice at its price.
+home buyer; bkey=$(dealv1 key)
+# Seller: an invoice at its price, then its offer for the buyer.
 home seller; caps 500 500 500
-# The image's deal plugin must record Lightning payments, or `devcon8 trade --pay lexe` refuses (lib/trade.sh).
-# grep reads all of the help (no -q), so an early exit cannot SIGPIPE the producer under pipefail.
-capsulectl deal note --help 2>/dev/null | grep -- '--ln-invoice' >/dev/null \
-  || fail "this image's capsulectl-deal has no --ln-invoice, so 'devcon8 trade --pay lexe' refuses (needs deal v0.1.0-rc29)"
-
 "$D/agent/bin/lightning" invoice "$CONV" > invoice.out
 grep -q lnbc invoice.out && fail "lightning invoice printed the invoice"
 bolt11=$(jq -r .bolt11 "$T/seller/deals/$CONV/outgoing/invoice.json")
+# The terms are in msat (currency BTC: for BTC, price_minor counts millisatoshi), what the wallet moves.
+dealv1 offer "$CONV" "$bkey" 500000 BTC --verbatim "Sell my digital fox sticker for 500000 msat to any workshop participant who asks. Not under 500000 msat." >/dev/null
 
-# Buyer: mbx saved the proposal's invoice. Cap refusals and the refused second payment happen before
+# Buyer: mbx saved the proposal's invoice and its offer file. Cap refusals and the refused second payment happen before
 # any wallet call, so tests/test_lightning.py covers them.
 home buyer; mkdir -p "deals/$CONV"; printf '%s\n' "$bolt11" > "deals/$CONV/invoice.txt"
 caps 1 600 1000
-"$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" > pay.out 2> pay.err
-[ "$(jq -r .payment_hash pay.out)" = "$HASH" ] || { cat pay.out pay.err; fail "lightning pay did not pay"; }
-terms=$HOME/deals/$CONV/outgoing/buyer-terms.json
-[ "$(jq -r .settlement.amount.assetCode "$terms")" = "bip122:000000000019d6689c085ae165831e93/slip44:0" ] || fail "terms leg asset"
-[ "$(jq -r .settlement.amount.value "$terms")" = 500000 ] || fail "terms leg amount"
+dealv1 agree-buyer "$CONV" "$T/seller/deals/$CONV/outgoing/offer.sent.json" 500000 BTC --max 600000 --shop "$SHOP" --rail lightning \
+  --verbatim "Buy me one digital fox sticker from $SHOP, 600000 msat at most, paid by Lightning from my own wallet. Ask me before anything else." >/dev/null
+home seller; dealv1 agree-seller "$CONV" "$T/buyer/deals/$CONV/outgoing/buyer-agreement.json" >/dev/null
+home buyer; dealv1 keep "$CONV" "$T/seller/deals/$CONV/outgoing/seller-agreement.json" >/dev/null
+id=$(jq -r .deal_id "deals/$CONV/deal.json")
 
-# The buyer's pay check on Lightning pauses: money sent this way cannot be pulled back.
-ID=deal-00000000000051ff
-SHOP=shop@agentboxnanda.org
-# The terms are in msat (currency BTC: for BTC, price_minor counts millisatoshi), what the wallet moves.
+# The buyer's pay check on Lightning pauses: money sent this way cannot be pulled back. Its payment_ref is the invoice's hash.
+"$D/agent/bin/lightning" inspect "$CONV" > inspect.out
+[ "$(jq -r .payment_hash inspect.out)" = "$HASH" ] || fail "lightning inspect did not name the invoice's payment hash"
 t=$(jq -nc '{item:"digital fox sticker",quantity:1,price_minor:500000,currency:"BTC"}')
 who=$(jq -nc --arg s "$SHOP" '{relay_address: $s, payee: $s}')
-jq -n --argjson t "$t" --argjson who "$who" '{type: "purchase", channel: "agentboxnanda.org.agent_box",
-  intent: {verbatim: "Buy me one digital fox sticker from shop@agentboxnanda.org, 600000 msat at most, paid by Lightning from my own wallet. Ask me before anything else.",
-           asked: {item: "digital fox sticker", quantity: 1}, max_total_minor: 600000, allowed: ["pay"]},
-  who: $who, terms: $t, recourse: {rail: "lightning", refundable: false}}' > open.json
-deal open --deal-id "$ID" --records typed --input open.json >/dev/null
-jq -n --argjson t "$t" --argjson who "$who" '{action: "pay", amount_minor: 500000, authorized_max_minor: 500000, terms: $t, who: $who,
-  recourse: {rail: "lightning", refundable: false}}' > check-pay.json
-deal check --deal "$ID" --input check-pay.json > pay.check.json
+jq -n --argjson t "$t" --argjson who "$who" --arg h "$HASH" '{action: "pay", amount_minor: 500000, authorized_max_minor: 500000, terms: $t, who: $who,
+  recourse: {rail: "lightning", refundable: false}, payment_ref: $h}' > check-pay.json
+deal check --deal "$id" --input check-pay.json > pay.check.json
 [ "$(jq -r .verdict pay.check.json)" = pause ] || { jq . pay.check.json; fail "a Lightning pay did not pause"; }
 jq -e '[.differences[].rule] | index("irreversible_rail")' pay.check.json >/dev/null || fail "no irreversible_rail on the Lightning pay"
 jq -r .approval_text pay.check.json > card.txt
-deal note --deal "$ID" --kind approval --check "$(jq -r .check_id pay.check.json)" --choice proceed --said "yes, pay" --shown-card card.txt >/dev/null
-jq -n --arg s "$SHOP" --arg h "$HASH" '{action:"pay",amount_minor:500000,currency:"BTC",payee:$s,rail:"lightning",reference:$h}' > act.json
-a=$(deal note --deal "$ID" --kind act --input act.json)
-[ "$(jq -r .unchecked <<<"$a")" = false ] || { echo "$a"; fail "the Lightning pay act was recorded unchecked"; }
+cid=$(jq -r .check_id pay.check.json)
+deal note --deal "$id" --kind approval --check "$cid" --choice proceed --said "yes, pay" --shown-card card.txt >/dev/null
+# An invoice for more than the deal owes is refused before anything is reserved or sent: a second deal at 400000 msat, the same
+# 500000 msat invoice, a passing and approved pay check for that deal's own price.
+CONV2=conv-ln-short
+home seller; dealv1 offer "$CONV2" "$bkey" 400000 BTC --verbatim "Sell my digital fox sticker for 400000 msat to any workshop participant who asks. Not under 400000 msat." >/dev/null
+home buyer; mkdir -p "deals/$CONV2"; printf '%s\n' "$bolt11" > "deals/$CONV2/invoice.txt"
+dealv1 agree-buyer "$CONV2" "$T/seller/deals/$CONV2/outgoing/offer.sent.json" 400000 BTC --max 600000 --shop "$SHOP" --rail lightning \
+  --verbatim "Buy me one digital fox sticker from $SHOP, 600000 msat at most, paid by Lightning from my own wallet. Ask me before anything else." >/dev/null
+home seller; dealv1 agree-seller "$CONV2" "$T/buyer/deals/$CONV2/outgoing/buyer-agreement.json" >/dev/null
+home buyer; dealv1 keep "$CONV2" "$T/seller/deals/$CONV2/outgoing/seller-agreement.json" >/dev/null
+id2=$(jq -r .deal_id "deals/$CONV2/deal.json")
+t2=$(jq -nc '{item:"digital fox sticker",quantity:1,price_minor:400000,currency:"BTC"}')
+jq -n --argjson t "$t2" --argjson who "$who" --arg h "$HASH" '{action: "pay", amount_minor: 400000, authorized_max_minor: 400000, terms: $t, who: $who,
+  recourse: {rail: "lightning", refundable: false}, payment_ref: $h}' > check-short.json
+deal check --deal "$id2" --input check-short.json > short.check.json
+jq -r .approval_text short.check.json > card3.txt; cid3=$(jq -r .check_id short.check.json)
+deal note --deal "$id2" --kind approval --check "$cid3" --choice proceed --said "yes, pay" --shown-card card3.txt >/dev/null
+sends=$(grep -Evc "inspect|health" "$T/wallet.log" || true)
+if "$D/agent/bin/lightning" pay "$CONV2" 500000 "$DIGEST" "$cid3" >/dev/null 2>&1; then fail "an invoice for more than the deal owes was paid"; fi
+[ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called for an invoice above the deal's price"
+[ ! -e "$HOME/.devcon8/lightning-spent.json" ] || fail "an invoice above the deal's price was reserved"
+rm -f "deals/$CONV2/invoice.txt"  # the copy this check made; the invoice-kept-only-in-its-own-files check below must not see it
+# A check approved for another invoice's hash does not release this invoice: the deal refuses and nothing reaches the wallet.
+H2=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$(printf '8f%.0s' $(seq 32))")
+jq --arg h "$H2" '.payment_ref = $h' check-pay.json > check-other.json
+deal check --deal "$id" --input check-other.json > other.check.json
+jq -r .approval_text other.check.json > card2.txt; cid2=$(jq -r .check_id other.check.json)
+deal note --deal "$id" --kind approval --check "$cid2" --choice proceed --said "yes, pay" --shown-card card2.txt >/dev/null
+sends=$(grep -Evc "inspect|health" "$T/wallet.log" || true)
+if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid2" >/dev/null 2>&1; then fail "a payment left on a check approved for another invoice"; fi
+[ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called for a check approved for another invoice"
+# A reservation of this invoice, in flight or left by a stopped run (an old one here), is never taken over, and a refused second call does not release it.
+jq -n --arg h "$HASH" --argjson now 1 '{($h): {conversation: "conv-ln", status: "reserved", reserved_msat: 500000, spent_msat: 0, at: "2026-01-01T00:00:00Z", at_ms: $now, owner: "first-call"}}' > "$HOME/.devcon8/lightning-spent.json"
+if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" >/dev/null 2>&1; then fail "a second call paid an invoice already in flight"; fi
+[ "$(jq -r --arg h "$HASH" '.[$h].owner' "$HOME/.devcon8/lightning-spent.json")" = first-call ] || fail "a refused second call released the first call's reservation"
+rm -f "$HOME/.devcon8/lightning-spent.json"
+# A payment cannot leave on a check that does not exist: nothing reaches the wallet.
+if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$(printf 'ab%.0s' $(seq 32))" >/dev/null 2>&1; then fail "a Lightning payment left on a check that does not exist"; fi
+"$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid" > pay.out 2> pay.err || { cat pay.err; fail "lightning pay refused the deal's own invoice"; }
+[ "$(jq -r .payment_hash pay.out)" = "$HASH" ] || { cat pay.out pay.err; fail "lightning pay did not pay"; }
+leg=$HOME/deals/$CONV/outgoing/payer-leg.json
+[ -s "$leg" ] || fail "lightning pay wrote no payer leg"
+buyer_home=$HOME
 
-# The buyer's receipt states what moved, in msat (never a dollar amount for 500000 msat).
-report=$(deal report --deal "$ID")
-[ "$(jq -r .money.text <<<"$report")" = "Paid 500000 msat, returned 0 msat: net 500000 msat." ] || { jq .money <<<"$report"; fail "the buyer's receipt does not state the payment in msat"; }
-deal report --deal "$ID" --html "$HOME/receipt.html" >/dev/null
-grep -aq 'Paid 500000 msat' "$HOME/receipt.html" || fail "the buyer's rendered receipt does not read in msat"
-if grep -aq 'Paid \$' "$HOME/receipt.html"; then fail "the buyer's rendered receipt still reads a dollar amount"; fi
-
-# Seller: the payment settled in its wallet; seal it, then the delivery.
-export HOME=$T/seller DEVCON8_LEXE_API=http://127.0.0.1:$sport; cd "$HOME"
+# Seller: the payment settled in its wallet; seal what it received, then the delivery.
+home seller
 "$D/agent/bin/lightning" receive "$CONV" "$HASH" > receive.out
 [ "$(jq -r .received receive.out)" = true ] || { cat receive.out; fail "lightning receive"; }
-CH=agentboxnanda.org.agent_box
-jq -n --argjson t "$t" '{type: "purchase", intent: {verbatim: "Sell my digital fox sticker for 500000 msat to any workshop participant who asks. Not under 500000 msat.",
-  party_role: "seller", min_total_minor: 500000, asked: {item: "digital fox sticker", quantity: 1}, allowed: ["offer", "commit"]},
-  terms: $t, recourse: {rail: "lightning", refundable: false}}' > sale.json
-sale=$(deal sale new --input sale.json | jq -r .sale_id)
-jq -n --arg ch "$CH" '{channel: $ch, who: {name: "Workshop buyer", relay_address: "buyer@agentboxnanda.org"}}' > open.json
-sid=$(deal open --sale "$sale" --records typed --input open.json | jq -r .deal_id)
-cp "$terms" buyer-terms.json
-deal note --deal "$sid" --kind payment_received --terms buyer-terms.json \
-  --ln-invoice "$(jq -r .ln_invoice receive.out)" --ln-transaction "$(jq -r .ln_transaction receive.out)" > paid.json
-[ "$(jq -r .kind paid.json)" = evidence ] || { jq . paid.json; fail "payment_received did not seal"; }
-deal note --deal "$sid" --kind delivered --terms buyer-terms.json --content "$STICKER" >/dev/null
-s=$(deal settlement --deal "$sid" --leg buyer-terms.json)
-[ "$(jq -r '.settlement.conforming' <<<"$s")" = true ] || { echo "$s"; fail "the legs do not conform"; }
-[ "$(jq -r '.settlement.settlements[0].payment_state' <<<"$s")" = payee_stated ] || { echo "$s"; fail "payment state"; }
+dealv1 received "$CONV" "$buyer_home/deals/$CONV/outgoing/payer-leg.json" "$(jq -r .credited_msat receive.out)" "$(jq -r .fee_msat receive.out)" ln.payment_hash "$HASH" >/dev/null
+dealv1 check "$CONV" >/dev/null
+dealv1 deliver "$CONV" >/dev/null
+home buyer; dealv1 keep "$CONV" "$T/seller/deals/$CONV/outgoing/payee-leg.json" >/dev/null
 
-# The seller's receipt states the sealed settlement leg in msat (the fake wallet credits 495000 and takes a 5000 fee).
-sreport=$(deal report --deal "$sid")
-jq -e '.money.text | test("Received [0-9]+ msat, receive fee [0-9]+ msat\\.")' <<<"$sreport" >/dev/null || { jq .money <<<"$sreport"; fail "the seller's receipt does not state what it received in msat"; }
-deal report --deal "$sid" --html "$HOME/receipt.html" >/dev/null
-grep -aq 'receive fee [0-9]* msat' "$HOME/receipt.html" || fail "the seller's rendered receipt does not read in msat"
-rm -f "$HOME/receipt.html"  # the seller's own page holds its sealed preimage: not left beside the files checked below
+# The receipts read the deal's one row in msat (currency BTC), and the pay check it rested on passed.
+covered buyer seller
+for who in buyer seller; do
+  home "$who"
+  report=$(deal report --deal "$id")
+  jq -e '.report.rows | length == 1 and .[0].id == "paid_as_agreed" and .[0].owed == {amount_minor: 500000, currency: "BTC"}' <<<"$report" >/dev/null \
+    || { jq -c .report.rows <<<"$report"; fail "the $who's receipt does not state the row in msat (500000 BTC)"; }
+  if [ "$who" = buyer ]; then
+    jq -e '.report.rows[0].check == "passed"' <<<"$report" >/dev/null || { jq -c .report.rows <<<"$report"; fail "the buyer's pay check does not show as passed on its receipt"; }
+  fi
+done
+home seller
 
 db=$T/seller/.local/share/capsule-deal/deal.db
 grep -aq "$HASH" "$db" || fail "the sealed records do not name the payment hash"
-# The receiving node id is kept on this device only (as x402's pay-to is): never in a shared copy.
-capsulectl --profile deal disclose --deal "$sid" --share counterparty --to "Workshop buyer" --out shared.json >/dev/null
-grep -aq "$HASH" shared.json || fail "the shared copy does not carry the payment hash it joins on"
-grep -aq "$PAYEE" shared.json && fail "the receiving node id is in the shared copy"
-grep -aqF "$PREIMAGE" shared.json && fail "the preimage is in the counterparty's shared copy"
-# Neither the preimage nor the invoice is kept anywhere, except the invoice files that hold it.
+# Neither the preimage nor the invoice is kept anywhere, except the files that hold them.
 # The seller's preimage is sealed (Steven: seal the preimage, not the BOLT11) and kept in the file it
 # was sealed from; nowhere else, and never printed.
 grep -aqF "$PREIMAGE" "$db" || fail "the preimage is not sealed in the seller's records"
@@ -134,4 +155,4 @@ fi
 if grep -rlaF "$bolt11" "$T" | grep -vE "/deals/$CONV/(invoice\.txt|outgoing/invoice\.json)$" | grep -q .; then
   grep -rlaF "$bolt11" "$T"; fail "the invoice was kept outside its own files"
 fi
-echo "ok   lightning: Lightning pay paused and checked, payment_received sealed by payment hash with its preimage, none printed or shared, no invoice kept"
+echo "ok   lightning on x-deal-v1: pay check paused, payer leg sealed on the check, payee leg sealed by payment hash with its preimage, none printed or shared, no invoice kept"

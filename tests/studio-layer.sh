@@ -17,7 +17,7 @@ ok "terms on PATH, both skills and both recipes readable"
 # The system Python stays untouched (no pip into an externally managed Python).
 python3 -c 'import yaml' 2>/dev/null && fail "PyYAML leaked into the system Python"
 ok "system Python untouched"
-if [ ! -x "$D/agent/bin/devcon8-studio" ] || [ ! -s "$D/studio/replay/testdata/studio/sticker-trades.json" ] || [ ! -s "$D/studio/replay/scripts/studio-replay.sh" ]; then fail "the replay or its launcher is missing"; fi
+if [ ! -x "$D/agent/bin/devcon8-studio" ] || [ ! -s "$D/studio/replay/testdata/studio/sticker-trades.json" ] || [ ! -s "$D/studio/replay/scripts/studio-replay-v1.sh" ]; then fail "the replay or its launcher is missing"; fi
 ok "devcon8-studio replay and its fixture are in place"
 [ "$(type -P card)" = "$D/agent/bin/card" ] || fail "card is not on PATH"
 card 2>/dev/null && fail "card with no verb should list its verbs and exit non-zero"
@@ -45,3 +45,6 @@ ok "nanda offer and the payment gate are in the layer"
 # trade.sh runs the Studio recipe when TRADE_RECIPE is set (the layer patches it; the base image's is untouched).
 grep -q 'TRADE_RECIPE:-' "$D/lib/trade.sh" || fail "the layer's trade.sh does not honour TRADE_RECIPE"
 ok "trade.sh honours TRADE_RECIPE"
+(cd "$D" && grep -E '^[0-9a-f]{64}  \./' MANIFEST | sha256sum -c --quiet) || fail "the MANIFEST does not match the layer's files"
+grep -q "$(grep '^EVIDENCEBOOK_COMMIT=' "$D/versions.lock")" "$D/MANIFEST" || fail "the MANIFEST does not carry the layer's pins"
+ok "the MANIFEST lists this layer's files and pins"

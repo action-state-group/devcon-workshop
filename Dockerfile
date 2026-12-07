@@ -3,7 +3,7 @@
 #   docker buildx build --platform linux/arm64 -t devcon-workshop:dev .
 # Every input is pinned in versions.lock; see README.md "What is in the image". mesh-llm is the lab
 # build and lexe-wallet is the settled-preimage branch build, each compiled here from its commit for each
-# architecture; capsules and the capsulectl CLIs are release assets.
+# architecture; capsules are release assets; the capsulectl CLIs are built from the evidencebook commit (build/capsulectl.sh).
 
 # Ubuntu 24.04 (glibc 2.39): the base every stage builds and the smoke tests run on. The release
 # binaries downloaded into it (capsules) are checked by those tests, not by glibc
@@ -120,7 +120,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # --- Go programs: the SDK example, vendored so it builds offline ----------------------------------
 FROM ${BASE} AS gobuild
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git jq && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /fetch/opt/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
 COPY examples/ /src/examples/
@@ -131,6 +131,10 @@ RUN cd /src/reconcile && go build -o /out/reconcile-asked .
 # The rules checker the deal profile pins on a buying run (trade.sh): `capsule-engine guard check`, built at the pinned commit.
 COPY versions.lock /src/versions.lock
 RUN . /src/versions.lock && GOBIN=/out GOFLAGS=-trimpath go install "github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@$CAPSULE_ENGINE_COMMIT"
+
+# capsulectl and its plugins, from the evidencebook commit versions.lock pins.
+COPY build/capsulectl.sh /src/build/capsulectl.sh
+RUN /src/build/capsulectl.sh /out/capsulectl
 
 # --- goose: the pinned release commit plus patches/ (see versions.lock) -----------------------------
 # The release build (`cargo build --release -p goose-cli --bin goose`, as goose's build-cli-linux workflow)
@@ -175,8 +179,9 @@ COPY --from=npm /opt/devcon8/npm/ $D/npm/
 COPY --from=gobuild /src/examples/go-seal/ $D/examples/go-seal/
 COPY --from=gobuild /out/go-seal $D/bin/go-seal
 COPY --from=gobuild /out/capsule-engine $D/bin/capsule-engine
-COPY --from=fetch /fetch/opt/agent/ $D/agent/
-COPY --from=fetch /fetch/opt/plugin-assets/ $D/plugin-assets/
+COPY --from=gobuild /out/capsulectl/bin/ $D/bin/
+COPY --from=gobuild /out/capsulectl/agent/ $D/agent/
+COPY --from=gobuild /out/capsulectl/plugin-assets/ $D/plugin-assets/
 COPY versions.lock $D/versions.lock
 COPY bin/ $D/bin/
 COPY lib/ $D/lib/
@@ -184,7 +189,7 @@ COPY demos/ $D/demos/
 COPY agent/bin/ $D/agent/bin/
 COPY agent/recipes/ $D/agent/recipes/
 COPY agent/fixtures/sticker.png $D/agent/fixtures/sticker.png
-COPY agent/fixtures/x402/ $D/agent/fixtures/x402/
+COPY agent/fixtures/admission/ $D/agent/fixtures/admission/
 COPY README.md $D/README.md
 COPY tests/goose-approve/ $D/tests/goose-approve/
 COPY tests/goose-cancel/ $D/tests/goose-cancel/

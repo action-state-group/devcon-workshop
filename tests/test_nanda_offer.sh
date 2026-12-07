@@ -18,7 +18,7 @@ printf 'test-token\n' > "$H/.devcon8/agentbox/key"
 echo '{"id":"m1","address":"m1@agentboxnanda.org","existing":false}' > "$H/.devcon8/agentbox/mailbox.json"
 run() { # INPUT ARGS...
   local input=$1; shift
-  printf '%b' "$input" | HOME=$H D=$here/.. MBX_BASE="http://127.0.0.1:$port" NANDA_INDEX="http://127.0.0.1:$port" \
+  printf '%b' "$input" | HOME=$H PATH=$T/bin:$PATH D=$here/.. MBX_BASE="http://127.0.0.1:$port" NANDA_INDEX="http://127.0.0.1:$port" \
     bash "$here/../lib/nanda.sh" offer "$@" 2>&1
 }
 stored() { curl -fs "http://127.0.0.1:$port/api/v1/resolve?locator=x" | jq -cS '.entry.trustManifest'; }
@@ -35,15 +35,30 @@ out=$(run 'y\n') || fail "publishing failed: $out"
 echo "ok   nanda offer: declined writes nothing; yes publishes the shown JSON and leaves the rest of the record"
 # A staple on disk alone announces nothing; --history does, and needs the staple.
 echo '{"staple":{"reply":{"responder":"ed25519:abc12345"}}}' > "$H/studio/cards/stapled/history-staple.json"
+# A stand-in capsulectl: the deal profile's checkpoint key, and a verify that passes unless $T/refuse-staple is there.
+CK=$(printf 'c%.0s' $(seq 64))
+mkdir -p "$T/bin"
+cat > "$T/bin/capsulectl" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" profile show deal "*) echo '{"Checkpoint":{"TrustedKeys":["$CK"]}}' ;;
+  *" verify "*) [ ! -e "$T/refuse-staple" ] ;;
+esac
+STUB
+chmod +x "$T/bin/capsulectl"
 run 'y\n' >/dev/null || fail "publishing with a staple on disk failed"
 [ "$(stored | jq -r .metadata.offer.historyStaple)" = false ] || fail "a staple on disk announced a card without --history"
 mv "$H/studio/cards/stapled/history-staple.json" "$T/staple.json"
 out=$(run 'y\n' --history) && fail "--history without a staple exited 0"
 grep -q 'card staple' <<<"$out" || fail "--history without a staple does not say what to do: $out"
 mv "$T/staple.json" "$H/studio/cards/stapled/history-staple.json"
+touch "$T/refuse-staple"
+out=$(run 'y\n' --history) && fail "--history published a staple that does not verify under its own keys"
+grep -q 'does not pass under your own keys' <<<"$out" || fail "a staple that does not verify is not explained: $out"
+rm "$T/refuse-staple"
 run 'y\n' --history >/dev/null || fail "publishing with --history failed"
 [ "$(jq -c . "$H/.devcon8/offer.json")" = '{"historyStaple":true}' ] || fail "mbx is not told the offer announces a card"
-[ "$(stored | jq -cS .metadata.offer)" = '{"historyKey":"ed25519:abc12345","historyStaple":true,"item":"digital fox sticker","price":{"amount":50,"unit":"usd_cent"},"rail":"x402","v":0}' ] || fail "staple offer: $(stored)"
+[ "$(stored | jq -cS .metadata.offer)" = '{"historyCheckpointKey":"'"$CK"'","historyKey":"ed25519:abc12345","historyStaple":true,"item":"digital fox sticker","price":{"amount":50,"unit":"usd_cent"},"rail":"x402","v":0}' ] || fail "staple offer: $(stored)"
 echo "ok   nanda offer: --history announces the card and its key (and needs the staple); a staple on disk alone does not"
 # A Lightning offer: the price is the seller's own, in msat, from its caps.
 mkdir -p "$T/bin"

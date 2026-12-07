@@ -46,7 +46,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         me = self.me()
-        b = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if len(data) > 65536:  # the real gateway's limit
+            return self.reply(413, {"error": {"code": "too_large", "message": "Invalid request"}})
+        b = json.loads(data or b"{}")
         if not me:
             return self.reply(401, {"error": {"code": "invalid_token"}})
         if self.path == "/api/v1/messages":

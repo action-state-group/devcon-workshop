@@ -4,26 +4,28 @@
 Used only in a `devcon8 trade --pay lexe` run. It talks to your own Lexe wallet through the lexe-sidecar
 that `devcon8 wallet` and `devcon8 trade --pay lexe` run on this container (no mesh-llm node), and
 enforces the caps you set with `devcon8 lightning`; the agent cannot raise them. It never prints a payment's preimage or a BOLT11 invoice. The seller's
-received preimage, the proof the payment settled, is kept only in the 0600 file `deal note` seals
+received preimage, the proof the payment settled, is kept only in the 0600 file `deal settle` seals
 it from (Steven: seal the preimage, not the BOLT11); the buyer's is not kept.
 
   lightning invoice <conversation>
       seller: ask your wallet for an invoice at your price; `mbx reply ... --invoice` sends it
-  lightning pay <conversation> <msat> <content-digest>
+  lightning pay <conversation> <msat> <content-digest> <check-id>
       buyer: pay the invoice the shop's proposal carried (saved by `mbx wait`, which shows its
       `invoice_msat`), within your caps and only if it asks exactly <msat>, the amount your user
-      said yes to; writes your terms leg to attach to your accept.
+      said yes to, on your passing pay check <check-id> (its payment_ref is the invoice's payment_hash,
+      from `lightning inspect`): counts the payment as in flight (`deal settle --sent`), pays, and
+      seals your payer leg (`deal settle --status`), outgoing/payer-leg.json, to attach to your accept.
   lightning inspect <conversation>
-      buyer: what the shop's invoice asks and where it pays (its amount, node id and expiry), to show
-      your user before the payment check; pays nothing
+      buyer: what the shop's invoice asks and where it pays (its amount, payment hash, node id and
+      expiry), to show your user and to name the pay check's payment_ref; pays nothing
   lightning receive <conversation> <payment-hash>
-      seller: wait until your wallet reports that payment of your invoice settled; writes the two
-      files `deal note --kind payment_received --ln-invoice ... --ln-transaction ...` reads (0600,
-      the transaction with its preimage, which deal checks and seals)
+      seller: wait until your wallet reports that payment of your invoice settled; prints what you
+      received (credited_msat, fee_msat) for `dealv1 received`, and writes the invoice and transaction
+      files (0600, the transaction with its preimage)
   lightning caps
       show your caps and what this container has paid so far
 """
-import contextlib, datetime, decimal, fcntl, hashlib, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import contextlib, datetime, decimal, fcntl, hashlib, json, math, os, re, secrets, shlex, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 HOME = os.path.expanduser("~")
 ST = os.path.join(HOME, ".devcon8")
@@ -33,7 +35,7 @@ SPENT = os.path.join(ST, "lightning-spent.json")
 # lexe-sidecar, Lexe's own local HTTP API for your wallet (docs.lexe.tech/sidecar); lib/common.sh runs it.
 API = os.environ.get("DEVCON8_LEXE_API", "http://127.0.0.1:5393")
 # Bitcoin mainnet as a CAIP-19 asset, counted in millisatoshi: the asset the seller's
-# payment_received leg names too (capsulectl deal note --ln-invoice).
+# payee leg names too.
 BTC = "bip122:000000000019d6689c085ae165831e93/slip44:0"
 BTC_SCALE = 11
 # What a payment's fee is expected to cost, from Lexe's node source (lexe-ln balance.rs, 2026-09):
@@ -397,6 +399,7 @@ def cmd_inspect(conv):
     if not isinstance(inv, dict) or not isinstance(inv.get("amount_msat"), int):
         die("the shop's invoice names no fixed amount")
     print(json.dumps({"invoice_msat": inv["amount_msat"], "invoice": amount_of(inv["amount_msat"]),
+                      "payment_hash": inv.get("payment_hash") if HEX64.match(str(inv.get("payment_hash", ""))) else None,
                       "pays_node": inv.get("payee"), "expires_at": iso(inv.get("expires_at_ms", 0)),
                       "expired": inv.get("expires_at_ms", 0) <= now_ms() + 30_000}))
 
@@ -417,8 +420,8 @@ def offer_check_refusal(d, msat):
     bad = sorted(n for n, v in k.items() if v == "mismatch")
     if bad:
         return f"the proposal does not match the offer your user picked ({', '.join(bad)} mismatch)"
-    if k.get("history") == "claimed":
-        return "the seller's History card is not opened yet: run card open on it with --announced-key"
+    if k.get("history") == "claimed" or (k.get("history") == "verified" and not k.get("history_checkpoint_key")):
+        return "the seller's History card is not opened yet: run card open on its history-staple.json, which must say VERIFIED"
     if k.get("unit", "msat") != "msat":
         return "the proposal is not a Lightning price"
     if k.get("amount", msat) != msat:
@@ -426,17 +429,25 @@ def offer_check_refusal(d, msat):
     return None
 
 
-def cmd_pay(conv, msat, digest):
+def cmd_pay(conv, msat, digest, check):
     if not re.match(r"^[1-9][0-9]{0,11}$", msat):
         die("amount is whole msat (the invoice_msat your user said yes to), no leading zero", 2)
     if not HEX64.match(digest):
         die("content digest is 64 lowercase hex", 2)
+    if not HEX64.match(check):
+        die("check id is 64 lowercase hex (your passing pay check)", 2)
     c = caps()
     d, out = deal_dir(conv)
     why = offer_check_refusal(d, int(msat))
     if why:
         die(f"{why}: pay nothing, tell your user, decline")
     if os.path.exists(os.path.join(out, "payment.json")):
+        done = load(os.path.join(out, "payment.json")) or {}
+        leg_file = os.path.join(out, "payer-leg.json")
+        if not os.path.exists(leg_file) and isinstance(done.get("fee_msat"), int):
+            die("already paid in this conversation, but the payer leg was not sealed. Do not pay again; seal it (the deal and check the payment was made on): "
+                + shlex.join(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", str(done.get("deal_id")), "--check", str(done.get("check")), "--status", "settled",
+                              "--routing-fee", str(done["fee_msat"]), "--out", leg_file]))
         die(f"already paid in this conversation: {out}/payment.json")
     bolt11 = saved_invoice(conv)
     inv = wallet({"command": "inspect_invoice", "invoice": bolt11})
@@ -460,16 +471,25 @@ def cmd_pay(conv, msat, digest):
     if early.get(h, {}).get("status") == "failed":
         die("this invoice's payment already failed; this conversation cannot be paid now: tell your user, cancel this deal (mbx reply <conversation> cancel) and start a new purchase (mbx send). Nothing paid")
     over_total(early, h, amount, total, c)
-    terms = os.path.join(out, "buyer-terms.json")
-    leg = load(terms)
-    if leg is not None and str(((leg.get("settlement") or {}).get("amount") or {}).get("value")) != str(amount):
-        os.remove(terms)  # an earlier attempt's leg for another amount: never attach it to this payment
-    if not os.path.exists(terms):
-        r = subprocess.run(["capsulectl", "--profile", "deal", "deal", "terms-leg", "--amount", str(amount), "--asset", BTC,
-                            "--asset-scale", str(BTC_SCALE), "--content-digest", digest, "--out", terms],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        if r.returncode:
-            die("writing your terms leg failed, nothing paid: " + r.stderr.strip()[:300])
+    deal_id = (load(os.path.join(d, "deal.json")) or {}).get("deal_id")
+    if not isinstance(deal_id, str):
+        die("no deal for this conversation yet (dealv1 agree-buyer first); nothing paid")
+    # The invoice must be for what the DEAL owes: capsulectl's settle takes no invoice and cannot compare one, so the amount the
+    # deal lists for its one payment row (in msat for BTC, as this workshop's offers state it) is checked here, before anything is reserved.
+    listed = subprocess.run(["capsulectl", "--profile", "deal", "deal", "list", "--json"], capture_output=True, text=True)
+    owed = None
+    if listed.returncode == 0:
+        try:
+            for row in json.loads(listed.stdout):
+                if isinstance(row, dict) and row.get("deal_id") == deal_id:
+                    owed = (row.get("summary") or {}).get("amount")  # deal list: summary.amount {amount_minor, currency, basis}
+        except ValueError:
+            owed = None
+    if not (isinstance(owed, dict) and owed.get("currency") == "BTC" and isinstance(owed.get("amount_minor"), int)
+            and owed.get("basis") == "offer_terms"):
+        die("the deal lists no payment amount in msat (currency BTC) to compare the invoice with; nothing paid")
+    if owed["amount_minor"] != amount:
+        die(f"refused: the invoice asks {amount_of(amount)} but the deal owes {amount_of(owed['amount_minor'])}. Nothing paid")
     # Reserve the most this payment can cost before sending, so a crash never lets the total cap
     # be passed; a rerun pays the same invoice at most once (the wallet keys a send by its hash).
     # The checks are made again under the lock, against the log as it is now.
@@ -477,12 +497,30 @@ def cmd_pay(conv, msat, digest):
         spent = load(SPENT, {})
         if spent.get(h, {}).get("status") == "failed":
             die("this invoice's payment already failed; this conversation cannot be paid now: tell your user, cancel this deal (mbx reply <conversation> cancel) and start a new purchase (mbx send). Nothing paid")
+        held = spent.get(h) or {}
+        if held.get("status") == "reserved":
+            # One sender per invoice, and a reservation is never taken over, whatever its age: a run that stopped leaves it, and the
+            # wallet's own record (devcon8 wallet) says whether the payment went. Pay nothing more on this invoice either way.
+            die("a payment of this invoice is already in flight, or stopped part-way, in this container: look at 'devcon8 wallet'. If it shows no payment of this invoice, cancel this deal (mbx reply <conversation> cancel) and start a new purchase (mbx send). This call paid nothing")
         already = over_total(spent, h, amount, total, c)
         if already + amount + est > total:
             die(f"refused: paying {amount_of(amount)} and an expected fee of about {amount_of(est)} would bring the sticker payments to "
                 f"{amount_of(already + amount + est)}, over your total cap of {amount_of(total)}. Nothing paid")
-        spent[h] = {"conversation": conv, "status": "reserved", "reserved_msat": amount + est, "spent_msat": 0, "at": iso(now_ms())}
+        token = secrets.token_hex(8)  # only the call that made the reservation may release it
+        spent[h] = {"conversation": conv, "status": "reserved", "reserved_msat": amount + est, "spent_msat": 0, "at": iso(now_ms()),
+                    "at_ms": now_ms(), "owner": token}
         write_private(SPENT, spent)
+    # The payment is counted on the deal before it leaves: the pay check's approval and limits are checked first, and
+    # a payment the deal would refuse never reaches the wallet (the reservation above is released).
+    r = subprocess.run(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--sent", "--check", check,
+                        "--payment-ref-type", "ln.payment_hash", "--payment-ref", h], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode:
+        with spent_lock():
+            spent = load(SPENT, {})
+            if spent.get(h, {}).get("status") == "reserved" and spent[h].get("owner") == token:
+                del spent[h]
+                write_private(SPENT, spent)
+        die("the deal did not let the payment leave, nothing paid: " + r.stderr.strip()[:300])
     try:
         tx = wallet({"command": "send", "invoice": bolt11}, timeout=300, refused_ok=True)
     except Refused as refused:
@@ -501,7 +539,7 @@ def cmd_pay(conv, msat, digest):
         die("the wallet's answer names another payment; look at 'devcon8 wallet' before paying again")
     status = tx.get("status")
     paid = {"payment_hash": h, "amount_msat": tx.get("amount_msat"), "fee_msat": tx.get("fee_msat"), "status": status,
-            "rail": "lightning", "network": "bitcoin mainnet"}
+            "rail": "lightning", "network": "bitcoin mainnet", "deal_id": deal_id, "check": check}
     if status in ("succeeded", "failed"):
         with spent_lock():
             spent = load(SPENT, {})
@@ -511,12 +549,25 @@ def cmd_pay(conv, msat, digest):
             write_private(SPENT, spent)
     if status == "succeeded" and int(tx.get("fee_msat", 0)) > est:
         print(f"lightning: Lexe charged a fee of {amount_of(int(tx['fee_msat']))}, more than the {amount_of(est)} expected; it is counted in your total", file=sys.stderr)
+    leg = os.path.join(out, "payer-leg.json")
+    if status == "failed":
+        subprocess.run(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--check", check, "--status", "failed",
+                        "--out", os.path.join(out, "payer-leg-failed.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if status != "succeeded":
         die(f"the payment did not succeed (status {status}); nothing to accept with. {'Nothing was paid.' if status == 'failed' else 'Look at devcon8 wallet.'}")
+    # The result is kept before the leg is sealed: a rerun then refuses ("already paid") instead of sending again, and the
+    # leg can be sealed from what was really paid.
     write_private(os.path.join(out, "payment.json"), paid)
+    fee = str(int(tx.get("fee_msat", 0)))
+    r = subprocess.run(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--check", check, "--status", "settled",
+                        "--routing-fee", fee, "--out", leg], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode:
+        die("the payment SUCCEEDED but your payer leg was not sealed: " + r.stderr.strip()[:300] + ". Do not pay again; seal the leg by hand: "
+            + shlex.join(["capsulectl", "--profile", "deal", "deal", "settle", "--deal", deal_id, "--check", check, "--status", "settled",
+                          "--routing-fee", fee, "--out", leg]))
     print(f"REAL Lightning payment of {amount_of(amount)} (fee {paid['fee_msat']} msat), bitcoin mainnet.", file=sys.stderr)
     print(json.dumps({"paid": True, "amount_msat": amount, "fee_msat": paid["fee_msat"], "payment_hash": h, "paid_node": inv.get("payee"),
-                      "terms_leg": terms, "payment": os.path.join(out, "payment.json")}))
+                      "payer_leg": leg, "payment": os.path.join(out, "payment.json")}))
 
 
 def cmd_receive(conv, h, wait_s=120):
@@ -556,8 +607,8 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "help"
     if cmd == "invoice" and len(argv) == 3:
         cmd_invoice(argv[2])
-    elif cmd == "pay" and len(argv) == 5:
-        cmd_pay(argv[2], argv[3], argv[4])
+    elif cmd == "pay" and len(argv) == 6:
+        cmd_pay(argv[2], argv[3], argv[4], argv[5])
     elif cmd == "inspect" and len(argv) == 3:
         cmd_inspect(argv[2])
     elif cmd == "receive" and len(argv) == 4:

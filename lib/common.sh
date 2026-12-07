@@ -14,6 +14,21 @@ need_models() { # FILE...
 warn() { echo "warning: $*" >&2; }
 die() { echo "devcon8: $*" >&2; exit 1; }
 
+# mem_kb_limited: the memory this container can use, in KiB: the smaller of what /proc/meminfo shows and the container's own
+# limit (cgroup v2 memory.max, else v1 memory.limit_in_bytes), so a limit set below the machine's memory is the one measured.
+mem_kb_limited() {
+  local kb lim f
+  kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || true)
+  for f in ${DEVCON8_CGROUP_MEM:-/sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes}; do
+    lim=$(cat "$f" 2>/dev/null) || continue
+    [[ $lim =~ ^[0-9]+$ ]] || continue
+    lim=$((lim / 1024))
+    if [ -z "$kb" ] || [ "$lim" -lt "$kb" ]; then kb=$lim; fi
+    break
+  done
+  echo "$kb"
+}
+
 # doctor_verdict MEM_KB DISK_KB: the plain summary `devcon8 doctor` ends with. Advice only: it says
 # what the two measurements mean for each demo and claims nothing it did not measure. Only S08 runs AI
 # models in this container (three serving nodes, lib/s08.sh), so only S08 has a memory or disk need here.

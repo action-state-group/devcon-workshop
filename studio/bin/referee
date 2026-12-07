@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
-# referee rule DEAL --buyer HOME --seller HOME [--dispute FILE] [--name NAME]
-# The fixed referee of the Terms Pack Studio demo (step 6). Not a person and not a model: it makes one
-# reconcile Result for the disputed deal, checks it with `deal terms-result --check` over both parties'
-# copies, and seals ONE ruling in each party's store, the buyer's first.
+# referee rule DEAL --buyer HOME --seller HOME [--referee HOME] [--dispute FILE] [--name NAME]
+# The fixed referee of the Terms Pack Studio demo (step 6). Not a person and not a model: it reads each
+# party's adjudicator copy of the disputed deal and the signed offer (who owes the row), seals ONE ruling in its own store (the adjudicator the
+# sale's offers name), and each party keeps the ruling with `deal receive`.
 #   DEAL      the disputed deal; both stores hold it under this one id
 #   --buyer / --seller   each party's XDG config home (their deal profile is `deal`)
-#   --dispute FILE       the dispute note's file (default ~/studio/disputes/DEAL.json, written by `dispute`)
-#   --name NAME          the referee's name on the ruling (default "Studio referee")
-# The rule, fixed: the dispute is about the price row. If the two parties' final closes name different
-# amounts (the Result's amount claim is not met), the price was not as offered and the ruling is for the
-# buyer; if they match, it is for the seller. Any other row, or a Result the check does not reproduce, is
-# refused and nothing is sealed. Final at once: no window, no bond, no response.
-# Everything is written under ~/studio/rulings/DEAL.
+#   --referee HOME       the referee's XDG config home (default ~/studio/replay/referee, made by devcon8-studio replay)
+#   --dispute FILE       the dispute file to send (default ~/studio/disputes/DEAL.dispute.json, written by `dispute`)
+#   --name NAME          the name the parties' copies are made out to (default "Studio referee", the name the replay uses)
+# The rule, fixed: the dispute is about the seller's row charged_as_agreed. The evidence is the buyer's own check of its
+# payment against its row paid_as_agreed: if that check failed (the price paid was not the price offered), the seller's
+# row was not met and the ruling goes against the seller, for the buyer; if it passed, the row was met and the ruling is
+# for the seller. A row is only ever ruled against the side that owes it. Any other row, or a deal whose dispute the
+# referee cannot read, is refused and nothing is sealed. Final at once: no window, no bond, no response. Everything is
+# written under ~/studio/rulings/DEAL.
 set -euo pipefail
 die() { echo "referee: $*" >&2; exit 1; }
 [ "${1:-}" = rule ] || { sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2; }
 shift
 deal=${1:-}; shift || true
 [[ $deal =~ ^deal-[0-9a-f]{16}$ ]] || die "DEAL is a deal id (deal-…)"
-buyer="" seller="" dispute=$HOME/studio/disputes/$deal.json name="Studio referee"
+buyer="" seller="" referee=$HOME/studio/replay/referee dispute=$HOME/studio/disputes/$deal.dispute.json name="Studio referee"
 while [ $# -gt 0 ]; do
   case $1 in
   --buyer) buyer=${2:?--buyer needs a value}; shift 2 ;;
   --seller) seller=${2:?--seller needs a value}; shift 2 ;;
+  --referee) referee=${2:?--referee needs a value}; shift 2 ;;
   --dispute) dispute=${2:?--dispute needs a value}; shift 2 ;;
   --name) name=${2:?--name needs a value}; shift 2 ;;
   *) die "unknown argument $1" ;;
@@ -30,58 +33,104 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$buyer" ] || [ -z "$seller" ]; then die "--buyer and --seller are each party's config home"; fi
 [ "$buyer" != "$seller" ] || die "the buyer and the seller are different stores"
+[ -d "$referee" ] || die "no referee store at $referee: run devcon8-studio replay first, or name it with --referee"
 [ -s "$dispute" ] || die "no dispute at $dispute: the buyer's agent disputes first (\`dispute $deal --words ...\`)"
-row=$(jq -r .row "$dispute") ddigest=$(jq -r .dispute_digest "$dispute")
-[ "$(jq -r .deal "$dispute")" = "$deal" ] || die "$dispute is not about $deal"
-[ "$row" = price_as_offered ] || die "this referee rules on the price row only (price_as_offered), not $row"
+row=charged_as_agreed
+evidence=paid_as_agreed
 D=/opt/devcon8
 [ ! -x "$D/bin/capsulectl-deal" ] || capsulectl plugin install "$D/bin/capsulectl-deal" >/dev/null
 out=$HOME/studio/rulings/$deal
-[ ! -e "$out" ] || die "$out exists: a deal is ruled on once. To look again, read what is in it."
+# A ruling is sealed once. A run that stopped after sealing it (a party's store did not take it) is finished by running the command again:
+# it keeps the sealed ruling and only gives it to the parties who do not hold it yet.
+resume=0
+if [ -s "$out/ruling.json" ]; then
+  resume=1
+  # The result is only a note of what was ruled; the sealed ruling file is the record. Rebuild the note from the rule if it is missing.
+  [ -s "$out/result.json" ] || rm -f "$out/result.json"
+elif [ -e "$out" ]; then
+  rm -rf "$out" # an earlier run stopped before the ruling was sealed: nothing in it counts
+fi
 mkdir -p "$out"
-# A run that fails before anything is sealed leaves nothing behind, so the corrected command can run again.
-sealed=0; empty=""
-trap '[ "$sealed" = 1 ] || rm -rf "$out"; [ -z "$empty" ] || rm -rf "$empty"' EXIT
-cap() { capsulectl --profile deal deal "$@"; }
-as() { local home=$1; shift; XDG_CONFIG_HOME=$home "$@"; }
-keys() { as "$1" capsulectl profile show deal | jq -r '[.TrustedKeys[0], .Checkpoint.TrustedKeys[0]] | join(":")'; }
-bkeys=$(keys "$buyer") skeys=$(keys "$seller")
+# A run that fails before the ruling is sealed leaves nothing behind, so the corrected command can run again. The sealed file itself
+# is the mark: a run stopped at any later point keeps it.
+trap '[ -s "$out/ruling.json" ] || rm -rf "$out"' EXIT
+side() { local home=$1; shift; XDG_CONFIG_HOME=$home capsulectl --profile deal deal "$@"; }
 
-# 1. The buyer's Result: the buyer asks the seller for its copy, the seller answers, the buyer reconciles.
-jq -nc --arg d "$deal" '{subject:{kind:"correlation", value:$d}, coverage:{min_freshness:{size:1}}}' >"$out/ask.json"
-rid=$(as "$buyer" capsulectl --profile deal deal request --request "$out/ask.json" --responder "the seller" --output "$out/request.json" | jq -r .record_id)
-as "$seller" capsulectl --profile deal deal respond --request "$out/request.json" --requester "the buyer" --output "$out/response.json" >/dev/null
-rec=$(as "$buyer" capsulectl --profile deal deal request --response "$out/response.json" --for "$rid" \
-  --responder-key "${skeys%%:*}" --responder-checkpoint-key "${skeys##*:}")
-[ "$(jq -r .outcome <<<"$rec")" = artifact ] || die "the seller's copy did not come back as a copy"
-response=$(jq -r .record_id <<<"$rec")
-as "$seller" capsulectl --profile deal deal disclose --deal "$deal" --share counterparty --to "the buyer" --out "$out/seller-for-buyer.json" >/dev/null
-as "$buyer" capsulectl --profile deal deal terms-result --deal "$deal" --response "$response" --openings "$out/seller-for-buyer.json" --out "$out/result.json" >/dev/null \
-  || die "the buyer could not reconcile the two copies"
+# The fixed rule, read from the buyer's own record of its check on its payment row.
+fixed_rule() {
+  case $(side "$buyer" report --deal "$deal" | jq -r --arg r "$evidence" '.report.rows[] | select(.id == $r) | .check') in
+  failed) value=not_met against=seller ;;
+  passed) value=met against=none ;;
+  *) die "the buyer's check on $evidence neither failed nor passed, so there is nothing to rule on" ;;
+  esac
+}
 
-# 2. Both parties' copies for the referee, and the check, which needs no store of its own.
-as "$buyer" capsulectl --profile deal deal disclose --deal "$deal" --share adjudicator --to "$name" --out "$out/buyer-copy.json" >/dev/null
-as "$seller" capsulectl --profile deal deal disclose --deal "$deal" --share adjudicator --to "$name" --out "$out/seller-copy.json" >/dev/null
-empty=$(mktemp -d)
-check=$(XDG_CONFIG_HOME=$empty capsulectl deal terms-result --check "$out/result.json" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" \
-  --party-key "$bkeys" --party-key "$skeys") || die "the check did not reproduce the Result: $(jq -r '.check // "failed"' <<<"$check" 2>/dev/null)"
-[ "$(jq -r .check <<<"$check")" = equal ] || die "the check did not reproduce the Result"
+# The dispute must be about the price-charged row, and both stores must hold the deal: nothing is sealed before these pass.
+# The dispute that is sent is the one `dispute` wrote for this deal: a file of another deal is refused before anything is written.
+if [ -s "$HOME/studio/disputes/$deal.json" ]; then
+  [ "$(jq -r '.dispute_file // empty' "$HOME/studio/disputes/$deal.json")" = "$dispute" ] \
+    || die "$dispute is not the dispute written for $deal (see $HOME/studio/disputes/$deal.json)"
+fi
+disputed_row=$(jq -r '.row // empty' "$HOME/studio/disputes/$deal.json" 2>/dev/null || true)
+[ -z "$disputed_row" ] || [ "$disputed_row" = "$row" ] || die "this referee rules on the price-charged row only ($row), not $disputed_row"
+for who in buyer seller; do
+  home=$buyer; [ "$who" = seller ] && home=$seller
+  side "$home" list --json 2>/dev/null | jq -e --arg d "$deal" 'any(.[]; .deal_id == $d)' >/dev/null || die "the $who's store ($home) does not hold $deal"
+done
 
-# 3. The fixed rule.
-case $(jq -r '.claims[] | select(.requirement_ref == "amount-commitment-matched") | .verdict' "$out/result.json") in
-not_met) finding=for_buyer ;;
-met) finding=for_seller ;;
-*) die "the Result does not say whether the amounts matched, so there is nothing to rule on" ;;
-esac
+# The dispute file itself is read before the seller keeps it: it must be about this deal.
+[ "$(jq -r '[.. | objects | select(has("deal_id")) | .deal_id] | unique | join(",")' "$dispute" 2>/dev/null)" = "$deal" ] \
+  || die "$dispute is not a dispute of $deal"
+# ... and about that row, read from the file that is sent, not from a side note.
+[ "$(jq -r '[.. | objects | select(has("row")) | .row] | unique | join(",")' "$dispute" 2>/dev/null)" = "$row" ] \
+  || die "$dispute is not a dispute over the price-charged row ($row): this referee rules on that row only"
+if [ "$resume" = 0 ]; then
+  # 1. The seller takes the dispute; each side checkpoints, so its report reads at once.
+  side "$seller" receive "$dispute" >/dev/null || die "the seller's store did not take the dispute"
+  for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
 
-# 4. One ruling per store, the buyer's first (it checks the ruling against the dispute); the seller's must
-# come out as the same digest.
-flags=(--kind ruling --row "$row" --finding "$finding" --referee "$name" --dispute-digest "$ddigest" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json")
-b=$(as "$buyer" capsulectl --profile deal deal note --deal "$deal" "${flags[@]}") || die "the buyer's store did not take the ruling; nothing was sealed in the seller's"
-sealed=1
-rdigest=$(jq -r .ruling_digest <<<"$b")
-s=$(as "$seller" capsulectl --profile deal deal note --deal "$deal" "${flags[@]}" --ruling-digest "$rdigest") \
-  || die "the seller's store did not take the ruling (the buyer's did: $rdigest)"
-[ "$(jq -r .ruling_digest <<<"$s")" = "$rdigest" ] || die "the two stores disagree on the ruling digest"
-jq -nc --arg deal "$deal" --arg f "$finding" --arg d "$rdigest" --arg say "$(jq -r .say <<<"$b")" --arg dir "$out" \
-  '{deal:$deal, finding:$f, ruling_digest:$d, say:$say, files:$dir}'
+  # 2. The fixed rule, read from the buyer's own record of its payment check; then the copy each side writes for the referee.
+  fixed_rule
+  for who in buyer seller; do
+    home=$buyer; [ "$who" = seller ] && home=$seller
+    side "$home" report --deal "$deal" --share adjudicator --to "$name" --bundle "$out/$who-copy.json" >/dev/null \
+      || die "the $who's copy for the referee could not be written"
+  done
+  # The referee needs the signed offer to know who owes the row. The buyer's own copy of the deal carries it (its copy for
+  # the referee does not); only the offer is taken from it.
+  side "$buyer" report --deal "$deal" --share keep --bundle "$out/buyer-keep.json" >/dev/null || die "the buyer's copy of the offer could not be written"
+  jq -ec '.extensions["x-deal-v1"].book.offer' "$out/buyer-keep.json" >"$out/offer.json" || die "the buyer's copy carries no signed offer"
+  rm -f "$out/buyer-keep.json"
+
+  # 3. One ruling, then both parties keep it.
+  jq -nc --arg v "$value" --arg a "$against" '{value:$v, against:$a}' >"$out/result.json"
+  ruling=$(side "$referee" ruling --deal "$deal" --row "$row" --value "$value" --against "$against" --final \
+    --offer "$out/offer.json" --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
+    || die "the referee's store did not take the ruling"
+  jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json.new" \
+    || die "the sealed ruling's result could not be written: run the same command again"
+  mv "$out/result.json.new" "$out/result.json" || die "the sealed ruling's result could not be written: run the same command again"
+elif [ -s "$out/result.json" ]; then
+  echo "referee: this dispute already has a sealed ruling; no new one is sealed." >&2
+  value=$(jq -r .value "$out/result.json") against=$(jq -r .against "$out/result.json")
+  ruling=$(jq -c '{ruling:.ruling}' "$out/result.json")
+else
+  # The note of what was ruled is missing (a stop while it was written): the sealed ruling is the record, the rule is fixed.
+  for home in "$buyer" "$seller"; do side "$home" tick --now >/dev/null; done
+  fixed_rule
+  ruling='{}'
+fi
+# A party that already holds the ruling (a rerun) refuses it a second time: what counts is that its report shows the ruling.
+declare -A ids
+for who in buyer seller; do
+  home=$buyer; [ "$who" = seller ] && home=$seller
+  side "$home" receive "$out/ruling.json" >/dev/null 2>&1 || true
+  side "$home" tick --now >/dev/null
+  side "$home" report --deal "$deal" | jq -e --arg r "$row" 'any(.report.rows[]; .id == $r and .ruling != null)' >/dev/null \
+    || die "the $who's store does not hold the ruling (the referee's does): run the same command again"
+  ids[$who]=$(side "$home" report --deal "$deal" | jq -r --arg r "$row" '.report.rows[] | select(.id == $r) | .ruling.record // empty')
+done
+rid=${ids[buyer]}
+[ -n "$rid" ] && [ "$rid" = "${ids[seller]}" ] || die "the two stores do not hold the same ruling record: run the same command again"
+jq -nc --arg deal "$deal" --arg v "$value" --arg a "$against" --arg r "$rid" --arg dir "$out" \
+  '{deal:$deal, value:$v, against:$a, ruling:$r, files:$dir}'
