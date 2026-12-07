@@ -175,6 +175,31 @@ class Mbx(unittest.TestCase):
                     mbx.attachments("proposal", ["--attach", os.path.join(d, name)])
         self.assertNotIn("history-staple.json", mbx.ATTACH["accept"] | mbx.ATTACH["delivery"])
 
+    def test_a_large_history_staple_fits_the_gateway_and_arrives_unchanged(self):
+        # Over 64 KiB, the gateway's request limit, even before base64.
+        staple = json.dumps({"staple": [hashlib.sha256(b"%d" % i).hexdigest()[:16] * 40 for i in range(120)]}).encode()
+        self.assertGreater(len(staple), 64 * 1024)
+        p = os.path.join(self.tmp.name, "history-staple.json")
+        with open(p, "wb") as f:
+            f.write(staple)
+        constraints = mbx.attachments("proposal", ["--attach", p])[0]
+        self.assertLess(len(json.dumps(constraints)), 40 * 1024)
+        self.bought()
+        out = mbx.parse(self.msg("proposal", constraints))
+        with open(out["files"][0], "rb") as f:
+            self.assertEqual(f.read(), staple)
+
+    def test_a_compressed_staple_that_is_cut_padded_or_too_big_is_refused(self):
+        good = zlib.compress(b"{}")
+        big = b'{"a":"' + b"0" * mbx.MAX_STAPLE + b'"}'
+        for i, (data, raw, reason) in enumerate([(good[:-2], b"{}", "size"), (good + b"x", b"{}", "size"),
+                                                 (zlib.compress(big), big, "size"), (b"{}", b"{}", "malformed")]):
+            self.bought("conv_%d" % i)
+            f = attach("history-staple.json", raw, encoding="zlib", b64=base64.b64encode(data).decode())
+            out = mbx.parse(self.msg("proposal", {"files": [f]}, conv="conv_%d" % i))
+            self.assertNotIn("files", out, i)
+            self.assertEqual([r["reason"] for r in out["files_refused"]], [reason], i)
+
     def test_email_and_unknown_kinds_dropped(self):
         self.assertIsNone(mbx.parse(self.msg("email", {})))
         self.assertIsNone(mbx.parse(self.msg("request", {"channel": "email"})))

@@ -38,6 +38,9 @@ STATE = os.path.join(HOME, ".devcon8", "agentbox")
 DEALS = os.path.join(HOME, "deals")
 URN = "urn:air:host39.org:personal:"
 MAX_FILE = 64 * 1024
+# The gateway refuses a request over 64 KiB (HTTP 413), and a History staple of a few dozen checkpoints is that big as base64,
+# so it is sent zlib-compressed ("encoding": "zlib"); size and sha256 are of the file itself.
+MAX_STAPLE = 256 * 1024
 # The NANDA Index sits behind Cloudflare, which refuses urllib's default "Python-urllib/3.x" with 403
 # (error 1010, checked 2026-10-31); a named User-Agent is answered.
 USER_AGENT = "devcon-workshop-mbx/1 (+https://github.com/action-state-group/devcon-workshop)"
@@ -369,7 +372,13 @@ def save_files(conv, kind, files, buyer=False):
             if name not in allowed:
                 raise ValueError("name_not_allowed")
             raw = base64.b64decode(f["b64"], validate=True)
-            if len(raw) > MAX_FILE or len(raw) != int(f["size"]):
+            limit = MAX_STAPLE if name in CARD_FILES else MAX_FILE
+            if name in CARD_FILES and f.get("encoding") == "zlib":
+                z = zlib.decompressobj()
+                raw = z.decompress(raw, limit + 1)
+                if len(raw) <= limit and (not z.eof or z.unused_data):
+                    raise ValueError("size")
+            if len(raw) > limit or len(raw) != int(f["size"]):
                 raise ValueError("size")
             if hashlib.sha256(raw).hexdigest() != f["sha256"]:
                 raise ValueError("sha256_mismatch")
@@ -377,7 +386,7 @@ def save_files(conv, kind, files, buyer=False):
                 raise ValueError("not_a_png")
             if name.endswith((".json", ".bundle")) and not isinstance(json.loads(raw), dict):
                 raise ValueError("not_json")
-        except (KeyError, ValueError, TypeError) as e:
+        except (KeyError, ValueError, TypeError, zlib.error) as e:
             refused.append({"name": name if name in allowed else "(other)", "reason": e.args[0] if e.args and e.args[0] in REASONS else "malformed"})
             continue
         d = os.path.join(DEALS, conv)
@@ -472,10 +481,14 @@ def attachments(kind, rest):
             if name not in ATTACH.get(kind, set()):
                 die(f"a {kind} may carry only {sorted(ATTACH.get(kind, set()))}, not {name}", 2)
             raw = open(p, "rb").read()
-            if len(raw) > MAX_FILE:
-                die(f"{name} is over {MAX_FILE} bytes", 2)
-            files.append({"name": name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
-                          "b64": base64.b64encode(raw).decode()})
+            limit = MAX_STAPLE if name in CARD_FILES else MAX_FILE
+            if len(raw) > limit:
+                die(f"{name} is over {limit} bytes", 2)
+            f = {"name": name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+            if name in CARD_FILES:
+                f["encoding"], raw = "zlib", zlib.compress(raw, 9)
+            f["b64"] = base64.b64encode(raw).decode()
+            files.append(f)
             rest = rest[2:]
         elif not constraints and rest[0].startswith("{"):
             constraints = json.loads(rest[0]); rest = rest[1:]

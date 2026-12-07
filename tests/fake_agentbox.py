@@ -54,6 +54,9 @@ class H(BaseHTTPRequestHandler):
         self.reply(404, {"error": "no route"})
 
     def do_POST(self):
+        if int(self.headers.get("Content-Length") or 0) > 65536:  # the real gateway's limit
+            self.body()
+            return self.reply(413, {"error": {"code": "too_large", "message": "Invalid request"}})
         b = self.body()
         self.record(b)
         if self.path == "/api/agent/mailboxes":

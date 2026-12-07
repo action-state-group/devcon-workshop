@@ -46,6 +46,17 @@ staple=$HOME/studio/cards/stapled/history-staple.json
 [ "$(jq -r '.staple.reply.derivation' "$staple")" = history_card/2 ] || fail "the staple is not a history_card/2"
 [ ! -e "$HOME/studio/cards/stapled/history-card.bundle" ] || fail "card staple wrote a card beside the staple"
 ok "card staple: one history_card/2 file"
+# The mailbox refuses a request over 64 KiB; the proposal carries the staple with the offer and the agreement.
+n=$(python3 -I - "$staple" <<'PY'
+import importlib.machinery, importlib.util, json, sys
+loader = importlib.machinery.SourceFileLoader("mbx", "/opt/devcon8/agent/bin/mbx")
+mbx = importlib.util.module_from_spec(importlib.util.spec_from_loader("mbx", loader))
+loader.exec_module(mbx)
+print(len(json.dumps(mbx.attachments("proposal", ["--attach", sys.argv[1]])[0])))
+PY
+)
+[ "$n" -lt 32768 ] || fail "the staple takes $n bytes of the proposal"
+ok "the staple takes $n bytes of a proposal (the mailbox's limit is 65536)"
 
 key=$(capsulectl profile show deal | jq -r '.TrustedKeys[0]')
 ckey=$(capsulectl profile show deal | jq -r '.Checkpoint.TrustedKeys[0]')
