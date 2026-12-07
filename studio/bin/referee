@@ -101,7 +101,8 @@ if [ "$resume" = 0 ]; then
     --dispute "$dispute" --copy "$out/buyer-copy.json" --copy "$out/seller-copy.json" --out "$out/ruling.json") \
     || die "the referee's store did not take the ruling"
   jq -nc --arg v "$value" --arg a "$against" --arg r "$(jq -r '.ruling // empty' <<<"$ruling")" '{value:$v, against:$a, ruling:$r}' >"$out/result.json.new" \
-    && mv "$out/result.json.new" "$out/result.json" || die "the sealed ruling's result could not be written: run the same command again"
+    || die "the sealed ruling's result could not be written: run the same command again"
+  mv "$out/result.json.new" "$out/result.json" || die "the sealed ruling's result could not be written: run the same command again"
 elif [ -s "$out/result.json" ]; then
   value=$(jq -r .value "$out/result.json") against=$(jq -r .against "$out/result.json")
   ruling=$(jq -c '{ruling:.ruling}' "$out/result.json")
