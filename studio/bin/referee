@@ -111,6 +111,7 @@ if [ "$resume" = 0 ]; then
     || die "the sealed ruling's result could not be written: run the same command again"
   mv "$out/result.json.new" "$out/result.json" || die "the sealed ruling's result could not be written: run the same command again"
 elif [ -s "$out/result.json" ]; then
+  echo "referee: this dispute already has a sealed ruling; no new one is sealed." >&2
   value=$(jq -r .value "$out/result.json") against=$(jq -r .against "$out/result.json")
   ruling=$(jq -c '{ruling:.ruling}' "$out/result.json")
 else

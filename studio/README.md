@@ -56,7 +56,7 @@ The build is local and pushes nothing.
 
 Inside the container: `devcon8 brain claude` (a Claude subscription login; no API key), `devcon8 nanda
 <your email>`, then `devcon8-studio replay` (once: it puts ten sample sticker sales in `~/studio/replay`;
-a second run changes nothing; if it fails, delete `~/studio/replay` and run `devcon8-studio replay` again), then `devcon8-studio`. Rehearsal pages and Result JSON land in
+a second run changes nothing; if it fails, delete `~/studio/replay` and run `devcon8-studio replay` again, with no goose running if it says `signal: killed`, which means the container ran out of memory), then `devcon8-studio`. Rehearsal pages and Result JSON land in
 `~/devcon8-studio` on your laptop (mounted at `~/studio`), so you open them from the browser.
 
 Which replay the walkthrough needs. Run both on the seller's agent right after setup, before step 3 and the first
@@ -192,13 +192,15 @@ In each container (seller and buyer), press Ctrl-C once and say:
 This waits for the next checkpoint, up to seven minutes (about 5 minutes in the run). Expect the seller's card to count
 11 provided and the buyer's 1 bought. Both read "we couldn't tell", because these deals have no Result.
 
-To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so expect (not seen in a hand-run): `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`.
+To show the staple, ask the seller's goose to staple the card to its next proposal, then press Ctrl-C in the buyer container and ask its goose to buy again. When the new proposal arrives, the buyer's goose runs `card open`. Bought by address as above, there is no offer to check the card against, so its goose says: `History card: NOT VERIFIED: you picked no offer for this conversation that announces a History card, …`.
 
 To see it verified, publish the seller's offer with the card (`devcon8 nanda offer --history`, after `card staple`), and have the buyer's goose find and pick that offer (`offers find`, then `offers pick`) before it buys. Expect (not seen in a hand-run): `History card: VERIFIED against the seller's offer.`
 
 ### Step 6: dispute and ruling
 
 Everything runs in the seller container, because the replay stores are there. Do not run a replay in the buyer container.
+If an earlier rehearsal already ruled on the sale, first end any goose in this container, then run
+`rm -rf ~/studio/replay ~/studio/disputes ~/studio/rulings && devcon8-studio replay`.
 
 1. Open a second shell in the seller container and start a second goose, which acts as the buyer. Its dispute lands on the replayed buyer's store (`~/studio/replay/buyer`), not on a separate buyer identity:
 

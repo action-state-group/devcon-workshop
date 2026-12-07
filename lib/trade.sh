@@ -83,7 +83,7 @@ if [ "$pay" = lexe ]; then
   "$D/agent/bin/lightning" caps
   echo "Every payment shows you a card first; answer in the chat."
 else
-  echo "Payment in this run is SIMULATED: no money moves. Offers, commitments and payments still stop for your answer in the chat."
+  echo "Payment in this run is SIMULATED: no money moves. Before a payment or a delivery your agent runs a check; it asks you in the chat when the check pauses, and goes ahead without asking when it passes."
 fi
 mode=${DEVCON8_GOOSE_MODE:-auto}
 echo "Ctrl-C stops a turn; press it twice at the empty prompt to end the run."

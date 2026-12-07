@@ -71,6 +71,8 @@ refused() { # WHAT PATTERN: card open fails, says why, and leaves the card unver
   local out
   out=$(card open "$d/history-staple.json" 2>&1) && fail "card open accepted $1: $out"
   grep -q "NOT VERIFIED: .*$2" <<<"$out" || fail "card open, $1: $out"
+  jq -e '.voice == "line" and (.say | startswith("History card: NOT VERIFIED") and contains("Do not rely on this card."))' <<<"$out" >/dev/null \
+    || fail "card open, $1, is not a line for the agent to say: $out"
   grep -q 'carries no deal counts' <<<"$out" || fail "card open, $1, does not say there are no counts: $out"
   if grep -q 'Traceback\|IGNORE PREVIOUS' <<<"$out"; then fail "card open echoed a traceback or the staple's text: $out"; fi
   [ ! -e "$d/offer-check.json" ] || [ "$(marked)" = claimed ] || fail "$1 marked the card $(marked)"
