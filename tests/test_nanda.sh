@@ -66,3 +66,64 @@ if HOME=$F/home MBX_BASE="http://127.0.0.1:$port" NANDA_INDEX="http://127.0.0.1:
   bash "$here/../lib/nanda.sh" p@example.com < /dev/null >/dev/null 2>&1; then echo "FAIL nanda succeeded with an unreadable inbox"; exit 1; fi
 [ ! -e "$F/home/.devcon8/agentbox/cursor" ] || { echo "FAIL a cursor was written after a failed history read"; exit 1; }
 echo "ok   nanda: a failed history read leaves no cursor and fails the step"
+kill "$srv"; wait "$srv" 2>/dev/null || true
+
+# On a terminal the code is not echoed (a pipe never echoes, so this needs a pseudo-terminal). stdout
+# is captured apart: the newline after the code must follow the prompt on the terminal (stderr).
+P=$T/pty; mkdir -p "$P"; : > "$P/requests.log"
+python3 -I "$here/fake_agentbox.py" "$port" "$P/requests.log" & srv=$!
+for _ in $(seq 50); do curl -fs "http://127.0.0.1:$port/api/v1/me" >/dev/null 2>&1 && break; sleep 0.1; done
+HOME=$P/home MBX_BASE="http://127.0.0.1:$port" NANDA_INDEX="http://127.0.0.1:$port" \
+  python3 -I - "$here/../lib/nanda.sh" <<'PY' || { echo "FAIL the code prompt on a terminal"; exit 1; }
+import os, pty, select, subprocess, sys, tempfile, termios, time
+master, slave = pty.openpty()
+out = tempfile.TemporaryFile()
+child = subprocess.Popen(["bash", sys.argv[1], "p@example.com"], stdin=slave, stdout=out, stderr=slave, start_new_session=True)
+seen = bytearray()
+
+def drain(wait):
+    end = time.monotonic() + 1   # bounded: a closed terminal stays readable and returns nothing
+    while time.monotonic() < end and select.select([master], [], [], wait)[0]:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            data = b""
+        if not data:
+            time.sleep(wait)
+            return
+        seen.extend(data)
+
+def until(done, what):
+    deadline = time.monotonic() + 20
+    while not done():
+        if time.monotonic() > deadline or child.poll() is not None:
+            sys.exit("%s: %r" % (what, bytes(seen)))
+        drain(0.05)
+
+try:
+    until(lambda: b"[y/N] " in seen, "no signup question")
+    os.write(master, b"y\r")
+    until(lambda: b"code from that email: " in seen, "no code prompt")
+    # bash turns echo off around the prompt; wait for it briefly, then type either way.
+    end = time.monotonic() + 2
+    while termios.tcgetattr(slave)[3] & termios.ECHO and time.monotonic() < end:
+        time.sleep(0.01)
+    os.write(master, b"123456\r")
+    until_end = time.monotonic() + 30
+    while child.poll() is None and time.monotonic() < until_end:
+        drain(0.05)
+    drain(0.2)
+    if child.poll() != 0:
+        sys.exit("exit %s: %r" % (child.poll(), bytes(seen)))
+    out.seek(0)
+    if b"123456" in seen or b"123456" in out.read():
+        sys.exit("the code was echoed: %r" % bytes(seen))
+    if b"code from that email: \r\n" not in seen:
+        sys.exit("no newline after the code: %r" % bytes(seen))
+finally:
+    if child.poll() is None:
+        child.kill()
+PY
+grep -q '/verify {"code": "123456"}' "$P/requests.log" || { cat "$P/requests.log"; echo "FAIL the typed code did not reach verify"; exit 1; }
+echo "ok   nanda: on a terminal the code is not echoed and the next output starts on a new line"
+kill "$srv"; wait "$srv" 2>/dev/null || true

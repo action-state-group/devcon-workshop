@@ -191,7 +191,8 @@ if ! verified && [ -z "${created:-}" ]; then
 fi
 if ! verified; then
   for _ in 1 2 3 4 5; do
-    read -rp "Six-digit code from that email: " code
+    read -rsp "Six-digit code from that email: " code   # not echoed
+    [ ! -t 0 ] || echo >&2   # the newline, only where read showed its prompt (a terminal, on stderr)
     out=$(curl -sS -X POST "${auth[@]}" -H 'Content-Type: application/json' -d "$(jq -nc --arg c "$code" '{code:$c}')" "$BASE/api/agent/mailboxes/$id/verify")
     if [ "$(jq -r '.verified // false' <<<"$out")" = true ]; then touch "$A/verified"; break; fi
     echo "Not accepted: $(jq -r '.error.code // .error // .message // "unknown"' <<<"$out" | head -c 80)"
