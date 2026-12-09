@@ -420,6 +420,59 @@ class Lightning(unittest.TestCase):
         for args in (["pay", "conv 1", "500000", DIGEST, CHECK], ["pay", "conv_1", "0500", DIGEST, CHECK], ["pay", "conv_1", "500000", "AB" * 32, CHECK], ["pay", "conv_1", "500000", DIGEST, "AB" * 32], ["pay", "conv_1", "500000", DIGEST]):
             self.assertEqual(self.run_ln(*args)[0], 2, args)
 
+    def test_only_an_unsent_invoice_is_replaced_near_expiry(self):
+        path = os.path.join(ln.DEALS, "conv_9", "outgoing", "invoice.json")
+        self.run_ln("invoice", "conv_9")
+        self.assertIs(read_json(path)["sent"], False)
+        for sent, replaced in ((False, True), (True, False), (None, False)):  # None: saved before "sent" was recorded
+            inv = {**read_json(path), "expires_at_ms": int(time.time() * 1000) + 300_000, "sent": sent}
+            if sent is None:
+                del inv["sent"]
+            with open(path, "w") as f:
+                json.dump(inv, f)
+            Wallet.calls.clear()
+            code, _, err = self.run_ln("invoice", "conv_9")
+            self.assertEqual(self.commands(), ["create_invoice"] if replaced else [], sent)
+            if not replaced:
+                self.assertNotEqual(code, 0)
+                self.assertIn("cancel it (mbx reply conv_9 cancel", err)
+                self.assertIn(f"after it expires ({ln.iso(inv['expires_at_ms'])})", err)
+                self.assertEqual(read_json(path), inv)
+        # A late payment of the sent invoice is still recognized.
+        self.run_ln("invoice", "conv_8")
+        other = os.path.join(ln.DEALS, "conv_8", "outgoing", "invoice.json")
+        late = {**read_json(other), "sent": True, "expires_at_ms": int(time.time() * 1000)}
+        with open(other, "w") as f:
+            json.dump(late, f)
+        self.run_ln("invoice", "conv_8")
+        code, _, err = self.run_ln("receive", "conv_8", HASH)
+        self.assertEqual(code, 0, err)
+        # Well past expiry with no record of a payment, receive says so instead of waiting for ever.
+        with open(other, "w") as f:
+            json.dump({**late, "expires_at_ms": int(time.time() * 1000) - 200_000}, f)
+        Wallet.script["payment_by_id"] = lambda q: (404, {"error": "Payment not found"})
+        code, out, err = self.run_ln("receive", "conv_8", HASH)
+        self.assertEqual((code, json.loads(out or "{}")), (0, {"received": False, "status": "unpaid"}), err)
+        # An empty answer is a failed lookup, never "unpaid".
+        for answer in ({}, {"hash": HASH}):
+            Wallet.script["payment_by_id"] = lambda q: (200, answer)
+            code, out, _ = self.run_ln("receive", "conv_8", HASH)
+            self.assertEqual((code, out), (1, ""), answer)
+
+    def test_inspect_says_whether_a_payment_left(self):
+        self.saved_invoice()
+        state = lambda: json.loads(self.run_ln("inspect", "conv_1")[1])["your_payment"]
+        self.assertEqual(state(), "none")
+        for status in ("reserved", "failed", "succeeded"):
+            with open(ln.SPENT, "w") as f:
+                json.dump({HASH: {"status": status, "reserved_msat": 0, "spent_msat": 0}}, f)
+            self.assertEqual(state(), status)
+        os.remove(ln.SPENT)
+        os.makedirs(os.path.join(ln.DEALS, "conv_1", "outgoing"), exist_ok=True)
+        with open(os.path.join(ln.DEALS, "conv_1", "outgoing", "payment.json"), "w") as f:
+            f.write("{}")
+        self.assertEqual(state(), "succeeded")
+
     def test_invoice_then_receive(self):
         code, out, err = self.run_ln("invoice", "conv_9")
         self.assertEqual(code, 0, err)

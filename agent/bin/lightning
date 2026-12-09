@@ -17,7 +17,8 @@ it from (Steven: seal the preimage, not the BOLT11); the buyer's is not kept.
       seals your payer leg (`deal settle --status`), outgoing/payer-leg.json, to attach to your accept.
   lightning inspect <conversation>
       buyer: what the shop's invoice asks and where it pays (its amount, payment hash, node id and
-      expiry), to show your user and to name the pay check's payment_ref; pays nothing
+      expiry), to show your user and to name the pay check's payment_ref, and `your_payment`: none,
+      failed, reserved (in flight or stopped part-way) or succeeded; pays nothing
   lightning receive <conversation> <payment-hash>
       seller: wait until your wallet reports that payment of your invoice settled; prints what you
       received (credited_msat, fee_msat) for `dealv1 received`, and writes the invoice and transaction
@@ -290,7 +291,10 @@ def wallet(command, timeout=30, refused_ok=False):
             if str(e).startswith("HTTP 404"):
                 return None
             die(f"the wallet refused the payment lookup: {e}")
-        return _tx(r) if isinstance(r, dict) else None
+        # Only the 404 above means "no such payment": any other answer without this payment is a failed lookup.
+        if not (isinstance(r, dict) and r.get("hash") == command["hash"] and r.get("direction") in ("inbound", "outbound")):
+            die("the wallet's payment lookup answered without that payment; nothing is known about it, run this again")
+        return _tx(r)
     die(f"unknown wallet operation {name}", 2)
 
 
@@ -346,6 +350,17 @@ def deal_dir(conv):
     return d, out
 
 
+@contextlib.contextmanager
+def invoice_lock(out):
+    """Shared with `mbx reply --invoice`: an invoice is never replaced while it is being sent."""
+    fd = os.open(os.path.join(out, "invoice.lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -354,20 +369,33 @@ def iso(ms):
     return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+SENT_EXPIRING = ("this conversation's invoice was already sent and expires within 10 minutes (or has expired). Do not make another: "
+                 "the buyer keeps only the first. Wait until 2 minutes after it expires ({expires}), then run 'lightning receive {conv} {hash}'. "
+                 "If it prints received true, carry on with this deal; if received false, cancel it (mbx reply {conv} cancel <text>) and "
+                 "the buyer can start a new purchase; if it exits 3, the payment is not settled yet: run it again")
+
+
 def cmd_invoice(conv):
     price = caps()["price_msat"]
     _, out = deal_dir(conv)
     path = os.path.join(out, "invoice.json")
-    inv = load(path)
-    if not (isinstance(inv, dict) and inv.get("expires_at_ms", 0) > now_ms() + 600_000):
-        inv = wallet({"command": "fund", "amount_msat": price})
-        # Every member `lightning receive` and `deal note --ln-invoice` read later, checked now,
-        # while issuing another invoice costs nothing.
-        if not (isinstance(inv, dict) and BOLT11.match(str(inv.get("bolt11", ""))) and HEX64.match(str(inv.get("payment_hash", "")))
-                and inv.get("amount_msat") == price and NODE_ID.match(str(inv.get("payee", "")))
-                and isinstance(inv.get("expires_at_ms"), int)):
-            die("the wallet's invoice is not a mainnet invoice for your price; nothing was sent")
-        write_private(path, inv)
+    with invoice_lock(out):
+        inv = load(path)
+        if not (isinstance(inv, dict) and inv.get("expires_at_ms", 0) > now_ms() + 600_000):
+            # A sent invoice is never replaced: the buyer keeps the first one it got and may still pay
+            # it, and `lightning receive` knows a payment only by this file. No "sent" member (an
+            # invoice from before it was recorded) counts as sent.
+            if isinstance(inv, dict) and BOLT11.match(str(inv.get("bolt11", ""))) and inv.get("sent") is not False:
+                die(SENT_EXPIRING.format(conv=conv, hash=inv.get("payment_hash"), expires=iso(inv.get("expires_at_ms", 0))))
+            inv = wallet({"command": "fund", "amount_msat": price})
+            # Every member `lightning receive` and `deal note --ln-invoice` read later, checked now,
+            # while issuing another invoice costs nothing.
+            if not (isinstance(inv, dict) and BOLT11.match(str(inv.get("bolt11", ""))) and HEX64.match(str(inv.get("payment_hash", "")))
+                    and inv.get("amount_msat") == price and NODE_ID.match(str(inv.get("payee", "")))
+                    and isinstance(inv.get("expires_at_ms"), int)):
+                die("the wallet's invoice is not a mainnet invoice for your price; nothing was sent")
+            inv["sent"] = False
+            write_private(path, inv)
     print(json.dumps({"invoice_ready": True, "amount_msat": inv["amount_msat"], "payment_hash": inv["payment_hash"],
                       "expires_at": iso(inv["expires_at_ms"]), "send_it_with": f"mbx reply {conv} proposal <text> '<constraints>' --invoice"}))
 
@@ -394,6 +422,14 @@ def saved_invoice(conv):
     return bolt11
 
 
+def payment_state(conv, h):
+    """What this container has done to pay the saved invoice: "none", "failed", "reserved" (in flight,
+    or stopped part-way) or "succeeded". A new purchase of the same item waits for "none" or "failed"."""
+    if os.path.exists(os.path.join(DEALS, conv, "outgoing", "payment.json")):
+        return "succeeded"
+    return load(SPENT, {}).get(h, {}).get("status", "none")
+
+
 def cmd_inspect(conv):
     inv = wallet({"command": "inspect_invoice", "invoice": saved_invoice(conv)})
     if not isinstance(inv, dict) or not isinstance(inv.get("amount_msat"), int):
@@ -401,7 +437,8 @@ def cmd_inspect(conv):
     print(json.dumps({"invoice_msat": inv["amount_msat"], "invoice": amount_of(inv["amount_msat"]),
                       "payment_hash": inv.get("payment_hash") if HEX64.match(str(inv.get("payment_hash", ""))) else None,
                       "pays_node": inv.get("payee"), "expires_at": iso(inv.get("expires_at_ms", 0)),
-                      "expired": inv.get("expires_at_ms", 0) <= now_ms() + 30_000}))
+                      "expired": inv.get("expires_at_ms", 0) <= now_ms() + 30_000,
+                      "your_payment": payment_state(conv, inv.get("payment_hash"))}))
 
 
 def offer_check_refusal(d, msat):
@@ -586,6 +623,10 @@ def cmd_receive(conv, h, wait_s=120):
             tx = None
         if tx and tx.get("status") in ("succeeded", "failed"):
             break
+        # 2 minutes past expiry with no record of a payment: it was not paid. A pending one is not known yet.
+        if tx is None and now_ms() > inv.get("expires_at_ms", 0) + 120_000:
+            print(json.dumps({"received": False, "status": "unpaid"}))
+            return
         if time.time() >= end:
             die("your wallet has not reported that payment settled yet; run this again in a minute", 3)
         time.sleep(3)
