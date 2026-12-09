@@ -427,13 +427,7 @@ def payment_state(conv, h):
     or stopped part-way) or "succeeded". A new purchase of the same item waits for "none" or "failed"."""
     if os.path.exists(os.path.join(DEALS, conv, "outgoing", "payment.json")):
         return "succeeded"
-    status = load(SPENT, {}).get(h, {}).get("status", "none")
-    if status == "reserved":
-        # The wallet may have finished it since. Only reported: the reservation stays, and nothing is paid again.
-        tx = wallet({"command": "payment", "hash": h})
-        if tx and not tx.get("inbound") and tx.get("status") in ("succeeded", "failed"):
-            return tx["status"]
-    return status
+    return load(SPENT, {}).get(h, {}).get("status", "none")
 
 
 def cmd_inspect(conv):

@@ -466,12 +466,6 @@ class Lightning(unittest.TestCase):
             with open(ln.SPENT, "w") as f:
                 json.dump({HASH: {"status": status, "reserved_msat": 0, "spent_msat": 0}}, f)
             self.assertEqual(state(), status)
-        # A reservation the wallet has since finished reads as it ended; the spent log is left as it was.
-        with open(ln.SPENT, "w") as f:
-            json.dump({HASH: {"status": "reserved", "reserved_msat": 1, "spent_msat": 0}}, f)
-        Wallet.script["payment_by_id"] = lambda q: (200, payment("failed"))
-        self.assertEqual(state(), "failed")
-        self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "reserved")
         os.remove(ln.SPENT)
         os.makedirs(os.path.join(ln.DEALS, "conv_1", "outgoing"), exist_ok=True)
         with open(os.path.join(ln.DEALS, "conv_1", "outgoing", "payment.json"), "w") as f:
