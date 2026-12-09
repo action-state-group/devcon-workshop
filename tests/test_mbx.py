@@ -159,6 +159,7 @@ class Mbx(unittest.TestCase):
         self.assertIn("run 'lightning invoice conv_9' again", reply(soon)[0])
         err, kept = reply({**soon, "sent": True})
         self.assertIn("cancel it (mbx reply conv_9 cancel", err)
+        self.assertRegex(err, r"after it expires \(\d{4}-\d\d-\d\dT[\d:]{8}Z\)")
         self.assertNotIn("run 'lightning invoice", err)
         self.assertEqual(kept, {**soon, "sent": True})
         mbx.call = lambda *a, **k: self.fail("an invoice in the constraints was sent")

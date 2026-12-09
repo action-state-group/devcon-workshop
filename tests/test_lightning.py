@@ -436,6 +436,7 @@ class Lightning(unittest.TestCase):
             if not replaced:
                 self.assertNotEqual(code, 0)
                 self.assertIn("cancel it (mbx reply conv_9 cancel", err)
+                self.assertIn(f"after it expires ({ln.iso(inv['expires_at_ms'])})", err)
                 self.assertEqual(read_json(path), inv)
         # A late payment of the sent invoice is still recognized.
         self.run_ln("invoice", "conv_8")

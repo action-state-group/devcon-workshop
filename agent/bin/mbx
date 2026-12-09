@@ -492,8 +492,9 @@ def take_invoice(conv):
         if not isinstance(expires, int) or expires <= (time.time() + 600) * 1000:
             if saved.get("sent") is False:
                 die(f"the saved invoice expires within 10 minutes: run 'lightning invoice {conv}' again, then send", 2)
+            when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires / 1000)) if isinstance(expires, int) else "time unknown"
             die(f"this conversation's invoice was already sent and expires within 10 minutes (or has expired). Do not make another: "
-                f"the buyer keeps only the first. Wait until 2 minutes after it expires, then run 'lightning receive {conv} {saved.get('payment_hash')}'. "
+                f"the buyer keeps only the first. Wait until 2 minutes after it expires ({when}), then run 'lightning receive {conv} {saved.get('payment_hash')}'. "
                 f"If it prints received true, carry on with this deal; if received false, cancel it (mbx reply {conv} cancel <text>) and "
                 f"the buyer can start a new purchase; if it exits 3, the payment is not settled yet: run it again", 2)
         fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
