@@ -118,7 +118,8 @@ agree-buyer)
   whole "$minor" price; cur "$c"; need_file "$file"
   max=${max:-$minor}; whole "$max" max; [ "$max" -ge "$minor" ] || die "--max is at least the price"
   [[ $shop =~ ^[a-z0-9._-]+@agentboxnanda\.org$ ]] || die "--shop is the shop's address"
-  [ "$rail" = simulated ] || [ "$rail" = lightning ] || die "--rail is simulated or lightning"
+  # The currency fixes the rail: a sats offer is real money, so it is never sealed (or shown) as simulated.
+  [ "$c/$rail" = USD/simulated ] || [ "$c/$rail" = BTC/lightning ] || die "--rail is simulated for a USD offer and lightning for a BTC offer"
   [ ! -e "$dir/deal.json" ] || die "this conversation already has a deal"
   # What the file says must be what the user allowed: a seller's offer to this profile's key, for the sale's item, at the price and
   # in the currency asked, with one row the buyer owes, no referee, and time left to agree. Its digest is the one to agree to.

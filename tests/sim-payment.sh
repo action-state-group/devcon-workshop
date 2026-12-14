@@ -37,6 +37,12 @@ refused() { # who args...: the command must fail because the offer is not the on
 }
 refused buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 40 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated || fail "the buyer agreed to an offer at another price"
 refused buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 BTC --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail lightning || fail "the buyer agreed to an offer in another currency"
+# The currency fixes the rail: neither cross pairing is agreed.
+for pair in "USD lightning" "BTC simulated"; do
+  read -r cur rail <<<"$pair"
+  err=$(as buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 "$cur" --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail "$rail" 2>&1 >/dev/null) && fail "the buyer agreed to a $cur offer on rail $rail"
+  grep -q "for a BTC offer" <<<"$err" || fail "$pair refused for another reason: $err"
+done
 refused seller dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated || fail "an offer addressed to the buyer was taken by another key"
 [ ! -e "$T/buyer/deals/conv-bad/deal.json" ] || fail "a refused offer left a deal behind"
 
