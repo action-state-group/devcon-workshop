@@ -48,12 +48,30 @@ case "${1:-}" in
   *) usage ;;
 esac
 
-step() { printf '\n== %s\n' "$*"; }
+# Each step's elapsed seconds are kept and printed when the check ends (pass or fail), so a slow check
+# names its slow step (#134).
+step_names=() step_secs=() step_started=0
+step_end() {
+  if [ "${#step_names[@]}" -gt "${#step_secs[@]}" ]; then step_secs+=("$((SECONDS - step_started))"); fi
+}
+step() {
+  step_end
+  step_names+=("$*") step_started=$SECONDS
+  printf '\n== %s\n' "$*"
+}
+step_report() {
+  local i
+  step_end
+  [ "${#step_names[@]}" -gt 0 ] || return 0
+  printf '\n== step times (seconds), total %s\n' "$SECONDS"
+  for i in "${!step_names[@]}"; do printf '%6s  %s\n' "${step_secs[$i]}" "${step_names[$i]}"; done
+}
 
 # Everything a run creates in Docker is removed on exit, pass or fail: the Studio layer's per-run tag
 # here, and the image tier's images and containers through its `cleanup`.
 studio_tag=""
 on_exit() {
+  step_report
   if [ -n "$studio_tag" ]; then docker image rm -f "$studio_tag" >/dev/null 2>&1 || true; fi
   if declare -F cleanup >/dev/null; then cleanup; fi
 }
