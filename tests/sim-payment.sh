@@ -78,7 +78,8 @@ if as buyer pay-x402 conv-1 50 "$DIGEST" "$cid" 2>/dev/null; then fail "pay-x402
 if as buyer pay-x402 conv-2 050 "$DIGEST" "$cid" 2>/dev/null; then fail "pay-x402 took a leading zero"; fi
 
 # The seller keeps the leg, seals what it received, then (after the sticker is sent) the delivery.
-as seller dealv1 received conv-1 "$leg" 50 0 x402.transaction "$ref" eip155:84532 >/dev/null
+said=$(as seller dealv1 received conv-1 "$leg" 50 0 x402.transaction "$ref" eip155:84532 | jq -r .say)
+[ "$said" = "Payment received: \$0.50 (a simulated payment: no money moved)." ] || fail "the seller's received line: $said"
 for l in "$leg" "$T/seller/deals/conv-1/outgoing/payee-leg.json"; do
   jq -e '[.. | objects | select(has("rail")) | .rail] == ["simulated"]' "$l" >/dev/null || fail "$l is not sealed as simulated"
 done

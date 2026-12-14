@@ -99,6 +99,17 @@ if "$D/agent/bin/lightning" pay "$CONV2" 500000 "$DIGEST" "$cid3" >/dev/null 2>&
 [ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called for an invoice above the deal's price"
 [ ! -e "$HOME/.devcon8/lightning-spent.json" ] || fail "an invoice above the deal's price was reserved"
 rm -f "deals/$CONV2/invoice.txt"  # the copy this check made; the invoice-kept-only-in-its-own-files check below must not see it
+# A check whose card said no money moves releases no real payment, approved or not (evidencebook#1864).
+jq '.recourse.rail = "simulated"' check-pay.json > check-sim.json
+deal check --deal "$id" --input check-sim.json > sim.check.json
+jq -r .approval_text sim.check.json > card4.txt; cid4=$(jq -r .check_id sim.check.json)
+grep -q 'a simulated payment: no money moves' card4.txt || { cat card4.txt; fail "the simulated check's card does not say no money moves"; }
+deal note --deal "$id" --kind approval --check "$cid4" --choice proceed --said "yes, pay" --shown-card card4.txt >/dev/null
+sends=$(grep -Evc "inspect|health" "$T/wallet.log" || true)
+if "$D/agent/bin/lightning" pay "$CONV" 500000 "$DIGEST" "$cid4" >/dev/null 2>sim.err; then fail "a Lightning payment left on a check that said no money moves"; fi
+grep -q 'simulated payment' sim.err || { cat sim.err; fail "the simulated check was refused for another reason"; }
+[ "$(grep -Evc "inspect|health" "$T/wallet.log" || true)" = "$sends" ] || fail "the wallet was called on a simulated check"
+[ "$(jq -r --arg h "$HASH" '.[$h] // empty' "$HOME/.devcon8/lightning-spent.json")" = "" ] || fail "the refused payment left a reservation"
 # A check approved for another invoice's hash does not release this invoice: the deal refuses and nothing reaches the wallet.
 H2=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.argv[1])).hexdigest())' "$(printf '8f%.0s' $(seq 32))")
 jq --arg h "$H2" '.payment_ref = $h' check-pay.json > check-other.json
@@ -125,7 +136,8 @@ buyer_home=$HOME
 home seller
 "$D/agent/bin/lightning" receive "$CONV" "$HASH" > receive.out
 [ "$(jq -r .received receive.out)" = true ] || { cat receive.out; fail "lightning receive"; }
-dealv1 received "$CONV" "$buyer_home/deals/$CONV/outgoing/payer-leg.json" "$(jq -r .credited_msat receive.out)" "$(jq -r .fee_msat receive.out)" ln.payment_hash "$HASH" >/dev/null
+dealv1 received "$CONV" "$buyer_home/deals/$CONV/outgoing/payer-leg.json" "$(jq -r .credited_msat receive.out)" "$(jq -r .fee_msat receive.out)" ln.payment_hash "$HASH" > received.out
+jq -e '.say | startswith("Payment received: ") and (contains("simulated") | not)' received.out >/dev/null || { cat received.out; fail "the seller's received line"; }
 dealv1 check "$CONV" >/dev/null
 dealv1 deliver "$CONV" >/dev/null
 home buyer; dealv1 keep "$CONV" "$T/seller/deals/$CONV/outgoing/payee-leg.json" >/dev/null

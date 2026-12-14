@@ -12,7 +12,7 @@
 #   dealv1 agree-seller <conversation> <buyer-agreement.json>
 #                                                        keep the buyer's agreement, agree; writes outgoing/seller-agreement.json
 #   dealv1 received <conversation> <payer-leg.json> <amount_minor> <fee_minor> <ref-type> <ref> [network]
-#                                                        keep the buyer's payer leg, seal what you received; writes outgoing/payee-leg.json
+#                                                        keep the buyer's payer leg, seal what you received; writes outgoing/payee-leg.json, prints your user's line as `say`
 #   dealv1 check <conversation> [--price MINOR CUR]      BEFORE the sticker is sent: the commit check; stops here if it does not pass
 #   dealv1 deliver <conversation>                        after the sticker was sent: seal the delivery on that passing check
 #   BUYER
@@ -156,13 +156,13 @@ received)
     # `deal settle` on standard input (never as an argument), with the node id the payment came to, from the invoice file.
     tx=$dir/outgoing/ln-transaction.json inv=$dir/outgoing/ln-invoice.json; need_file "$tx"; need_file "$inv"
     node=$(jq -r '.payee // empty' "$inv"); [[ $node =~ ^[0-9a-f]{66}$ ]] || die "the invoice file names no receiving node"
-    jq -r '.preimage // empty' "$tx" | deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" \
-      --preimage-file - --received-to "$node" --out "$dir/outgoing/payee-leg.json" >/dev/null || die "could not seal what you received and its proof"
+    res=$(jq -r '.preimage // empty' "$tx" | deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" \
+      --preimage-file - --received-to "$node" --out "$dir/outgoing/payee-leg.json") || die "could not seal what you received and its proof"
   else
-    deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" --out "$dir/outgoing/payee-leg.json" >/dev/null \
+    res=$(deal settle --deal "$id" --received "$amount" --receive-fee "$fee" --status settled "${flags[@]}" --out "$dir/outgoing/payee-leg.json") \
       || die "could not seal what you received"
   fi
-  jq -nc --arg f "$dir/outgoing/payee-leg.json" '{received:true, file:$f}' ;;
+  jq -c --arg f "$dir/outgoing/payee-leg.json" '{received:true, file:$f, say:.say}' <<<"$res" ;;
 check)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
   if [ $# = 4 ] && [ "$2" = --price ]; then # the price your user said to commit at, so the check sees it
