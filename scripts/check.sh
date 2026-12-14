@@ -205,12 +205,15 @@ studio_layer() {
   studio/build.sh "check-$$"
   step "studio: layer contents"
   docker run --rm "$t" /opt/devcon8/tests/studio-layer.sh
-  # The four tests below share nothing (each docker run has its own container and home; the migrate test its own
-  # per-run volume, publishes no port), and steps 5 and 6 each wait about five minutes for a checkpoint, so they
-  # run at the same time: the layer tier takes the longest one, not the sum (#134). Each job's output is kept
-  # and printed in order with its own time, and a failing job fails the check.
-  step "studio: migrate, demo steps 1-4, 5 (History cards; waits for a checkpoint) and 6 (the dispute; waits for checkpoints), run at the same time"
-  local names=(migrate e2e card ruling) i rc=0 t0=$SECONDS
+  step "studio: a home volume of the older image asks before its deal store moves (tests/studio-migrate.sh)"
+  tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"
+  # The three tests below share nothing (each docker run has its own named container and home, publishes no port),
+  # and steps 5 and 6 each wait about five minutes for a checkpoint, so they run at the same time: the layer tier
+  # takes the longest one, not the sum (#134). The migrate test above stays serial: it starts unnamed containers and a
+  # volume of its own, which an interrupt could not clean up from here. Each job's output is kept and printed in order
+  # with its own time, and a failing job fails the check.
+  step "studio: demo steps 1-4, 5 (History cards; waits for a checkpoint) and 6 (the dispute; waits for checkpoints), run at the same time"
+  local names=(e2e card ruling) i rc=0 t0=$SECONDS
   layer_logs=$(mktemp -d)
   layer_pids=() layer_names=()
   # job NAME CMD...: runs CMD in the background with its output, exit status and seconds kept under NAME.
@@ -222,7 +225,6 @@ studio_layer() {
     layer_pids+=($!)
     set +m
   }
-  job migrate tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"
   for i in e2e card ruling; do
     layer_names+=("dw-check-$$-$i") # removed with its job on an interrupt
     job "$i" docker run --rm --name "dw-check-$$-$i" "$t" "/opt/devcon8/tests/studio-$i.sh"
@@ -234,7 +236,7 @@ studio_layer() {
     [ "$(cat "$layer_logs/$i.rc" 2>/dev/null || echo 1)" = 0 ] || { echo "studio $i: FAILED" >&2; rc=1; }
   done
   rm -rf "$layer_logs"; layer_logs=""; layer_pids=() layer_names=()
-  echo "the four ran in $((SECONDS - t0)) s"
+  echo "the three ran in $((SECONDS - t0)) s"
   return "$rc"
 }
 
