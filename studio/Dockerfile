@@ -56,7 +56,8 @@ RUN git clone --filter=blob:none "$STUDIO_DEAL_REPO" /tmp/deal \
 # find offers before they buy (devcon-workshop#81). The pinned base has none of that; once it has, these lines copy the same files.
 COPY lib/trade.sh lib/common.sh /opt/devcon8/lib/
 COPY agent/recipes/trader.yaml /opt/devcon8/agent/recipes/trader.yaml
-COPY bin/devcon8 /opt/devcon8/bin/devcon8
+# devcon8-entry installs the capsulectl settlement plugin in the volume; the pinned base's entry does not.
+COPY bin/devcon8 bin/devcon8-entry /opt/devcon8/bin/
 COPY agent/bin/offers /opt/devcon8/agent/bin/offers
 # devcon8 trade runs trader.yaml; in the layer only, let TRADE_RECIPE name another recipe. The edit fails
 # the build if trade.sh no longer has the line, and the base image's file is not changed.
