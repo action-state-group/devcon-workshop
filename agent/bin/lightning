@@ -26,7 +26,7 @@ it from (Steven: seal the preimage, not the BOLT11); the buyer's is not kept.
   lightning caps
       show your caps and what this container has paid so far
 """
-import contextlib, datetime, decimal, fcntl, hashlib, json, math, os, re, secrets, shlex, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import contextlib, datetime, decimal, fcntl, hashlib, io, json, math, os, random, re, secrets, shlex, signal, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 HOME = os.path.expanduser("~")
 ST = os.path.join(HOME, ".devcon8")
@@ -286,7 +286,7 @@ def wallet(command, timeout=30, refused_ok=False):
         # By payment id: lexe's get_payment_by_id syncs from the node first (lexe/src/wallet.rs, v0.4.27;
         # list_payments reads a local copy that can be behind), and a missing payment is HTTP 404.
         try:
-            r = sidecar("GET", "/v2/node/payment_by_id", query={"id": "ln_" + command["hash"]}, refused_ok=True)
+            r = sidecar("GET", "/v2/node/payment_by_id", query={"id": "ln_" + command["hash"]}, timeout=timeout, refused_ok=True)
         except Refused as e:
             if str(e).startswith("HTTP 404"):
                 return None
@@ -338,6 +338,56 @@ def spent_lock():
 
 def spent_total(spent):
     return sum(e["reserved_msat"] if e["status"] == "reserved" else e["spent_msat"] for e in spent.values())
+
+
+@contextlib.contextmanager
+def hard_timeout(seconds):
+    """Raises TimeoutError in the block after `seconds` in all: urllib's socket timeout restarts on every
+    read, so a response that keeps trickling in would otherwise outlast it."""
+    def fire(signum, frame):
+        raise TimeoutError("lookup timed out")
+    old = signal.signal(signal.SIGALRM, fire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def release_failed(hashes, budget=15, first=None):
+    """A send that ended `pending` leaves its reservation counted. When the wallet later reports that
+    outbound payment finally failed, release it (status failed, spent 0: the record a direct failure
+    writes, so `pay` never sends this invoice again). Anything else stays reserved: pending, no record,
+    and a late success too (a reserved entry still holds the cap and refuses a second send). A lookup that
+    fails, answers badly or is slow keeps its entry; the whole pass is bounded by `budget` seconds."""
+    deadline = time.monotonic() + budget
+    first, rest = [h for h in hashes if h == first], [h for h in hashes if h != first]
+    random.shuffle(rest)  # a slow entry cannot keep the later ones from ever being looked at
+    for h in first + rest:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        try:
+            with contextlib.redirect_stderr(io.StringIO()), hard_timeout(min(5, left)):  # die() in the lookup would print
+                tx = wallet({"command": "payment", "hash": h}, timeout=min(5, left))
+        except (SystemExit, Exception):
+            continue
+        if time.monotonic() > deadline + 0.5:  # a late answer is dropped, not acted on
+            return
+        if not isinstance(tx, dict) or tx.get("inbound") or tx.get("payment_hash") != h or tx.get("status") != "failed":
+            continue
+        with spent_lock():
+            spent = load(SPENT, {})
+            entry = spent.get(h)
+            if isinstance(entry, dict) and entry.get("status") == "reserved":
+                entry.update(status="failed", spent_msat=0)
+                write_private(SPENT, spent)
+
+
+def reserved_hashes():
+    """Hashes of the reserved entries."""
+    return [k for k, v in load(SPENT, {}).items() if isinstance(v, dict) and v.get("status") == "reserved"]
 
 
 def deal_dir(conv):
@@ -434,6 +484,8 @@ def cmd_inspect(conv):
     inv = wallet({"command": "inspect_invoice", "invoice": saved_invoice(conv)})
     if not isinstance(inv, dict) or not isinstance(inv.get("amount_msat"), int):
         die("the shop's invoice names no fixed amount")
+    if HEX64.match(str(inv.get("payment_hash", ""))) and inv["payment_hash"] in reserved_hashes():
+        release_failed([inv["payment_hash"]])
     print(json.dumps({"invoice_msat": inv["amount_msat"], "invoice": amount_of(inv["amount_msat"]),
                       "payment_hash": inv.get("payment_hash") if HEX64.match(str(inv.get("payment_hash", ""))) else None,
                       "pays_node": inv.get("payee"), "expires_at": iso(inv.get("expires_at_ms", 0)),
@@ -503,6 +555,9 @@ def cmd_pay(conv, msat, digest, check):
     if amount + est > per:
         die(f"refused: the invoice asks {amount_of(amount)} and Lexe's fee is expected to be about {amount_of(est)} more, "
             f"over your per-payment cap of {amount_of(per)}. Raise the cap with 'devcon8 lightning' if you accept that. Nothing paid")
+    release_failed(reserved_hashes(), first=h)
+    if inv.get("expires_at_ms", 0) <= now_ms() + 30_000:  # the lookups took time: the 30 s window is checked again
+        die("the shop's invoice has expired (or expires within 30 s); a conversation keeps its first invoice, so this conversation cannot be paid now: tell your user, cancel this deal (mbx reply <conversation> cancel) and start a new purchase (mbx send). Nothing paid")
     with spent_lock():
         early = load(SPENT, {})
     if early.get(h, {}).get("status") == "failed":

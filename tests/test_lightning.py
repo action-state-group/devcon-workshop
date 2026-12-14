@@ -200,7 +200,7 @@ class Lightning(unittest.TestCase):
         code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
         self.assertNotEqual(code, 0)
         self.assertIn("over your total cap of 1000 sats", err)
-        self.assertEqual(self.commands(), [])
+        self.assertEqual(self.sent(), [])  # the stale reservation was looked up (read-only) and kept: the wallet has no record
 
     def test_the_expected_fee_must_fit_the_caps(self):
         # 500 sats at 3201 ppm + 3 sats is 4.6 sats: a cap of 504 sats is too small, 505 is not.
@@ -415,6 +415,135 @@ class Lightning(unittest.TestCase):
         self.assertNotIn(INVOICE, err)
         self.assertNotIn(HASH, err)
         self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "reserved", "an unknown outcome stays counted")
+
+    def pending_then(self, status, **kw):
+        """A send the wallet answers `pending` (reserved stays), then the wallet's later record of that payment."""
+        self.saved_invoice()
+        Wallet.script["pay_invoice"] = lambda b: (200, payment(status="pending"))
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "reserved")
+        Wallet.script.pop("pay_invoice")
+        Wallet.payments, Wallet.calls = [payment(status=status, **kw)], []
+
+    def test_a_pending_payment_that_later_fails_is_released(self):
+        self.pending_then("failed")
+        self.assertEqual(json.loads(self.run_ln("inspect", "conv_1")[1])["your_payment"], "failed")
+        self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "failed")
+        self.assertEqual(ln.spent_total(read_json(ln.SPENT)), 0)
+        Wallet.calls = []
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertNotEqual(code, 0)
+        self.assertIn("already failed", err)
+        self.assertEqual(self.sent(), [], "a released invoice was sent again")
+
+    def test_pay_releases_a_failed_reservation_before_it_refuses(self):
+        self.pending_then("failed")  # no inspect in between
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertIn("already failed", err)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "failed")
+
+    def test_a_stale_reservation_stops_counting_against_the_total_cap(self):
+        other = "ee" * 32
+        with open(ln.SPENT, "w") as f:
+            json.dump({other: {"status": "reserved", "reserved_msat": 600_000, "spent_msat": 0}}, f)
+        self.saved_invoice()
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)  # 600k + 500k over the 1M total
+        self.assertIn("over your total cap", err)
+        self.assertEqual(self.sent(), [])
+        Wallet.payments = [fake.payment("outbound", 600_000, 0, status="failed", payment_hash=other)]
+        code, out, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(read_json(ln.SPENT)[other]["status"], "failed")
+
+    def test_a_pending_or_unknown_payment_stays_reserved(self):
+        self.pending_then("pending")
+        self.assertEqual(json.loads(self.run_ln("inspect", "conv_1")[1])["your_payment"], "reserved")
+        Wallet.payments = []  # the wallet has no record at all
+        self.assertEqual(json.loads(self.run_ln("inspect", "conv_1")[1])["your_payment"], "reserved")
+        self.assertEqual(ln.spent_total(read_json(ln.SPENT)), 504_601)
+
+    def test_a_late_success_stays_reserved_and_is_never_sent_again(self):
+        self.pending_then("completed")
+        self.assertEqual(json.loads(self.run_ln("inspect", "conv_1")[1])["your_payment"], "reserved")
+        Wallet.calls = []
+        code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        self.assertIn("already in flight", err)
+        self.assertEqual(self.sent(), [])
+
+    def test_an_inbound_record_under_the_hash_releases_nothing(self):
+        self.pending_then("failed", inbound=True)
+        self.run_ln("inspect", "conv_1")
+        self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "reserved")
+
+    def test_a_bad_or_slow_lookup_keeps_the_reservation_within_the_deadline(self):
+        self.pending_then("failed")
+        for name, answer in (("error", lambda b: (500, {"error": "boom"})), ("invalid json", None), ("slow", lambda b: (time.sleep(1.5) or 200, payment(status="failed")))):
+            Wallet.script["payment_by_id"] = answer or (lambda b: (200, "not-an-object"))
+            real = ln.release_failed
+            seen = []
+            ln.release_failed = lambda hashes, budget=15: (seen.append(budget), real(hashes, budget=1))[1]
+            try:
+                t = time.monotonic()
+                code, out, err = self.run_ln("inspect", "conv_1")
+            finally:
+                ln.release_failed = real
+            self.assertLess(time.monotonic() - t, 5, name)
+            self.assertEqual(code, 0, name + err)
+            self.assertEqual(json.loads(out)["your_payment"], "reserved", name)
+            self.assertEqual(read_json(ln.SPENT)[HASH]["status"], "reserved", name)
+
+    def test_the_lookup_gets_the_remaining_time_not_thirty_seconds(self):
+        self.pending_then("pending")
+        seen = []
+        real = ln.wallet
+        ln.wallet = lambda command, timeout=30, refused_ok=False: (seen.append(timeout), real(command, timeout=timeout, refused_ok=refused_ok))[1]
+        try:
+            ln.release_failed([HASH], budget=2)
+        finally:
+            ln.wallet = real
+        self.assertEqual(len(seen), 1)
+        self.assertLessEqual(seen[0], 2)
+
+    def test_the_lookup_cannot_outlast_its_deadline_even_when_the_answer_trickles(self):
+        # urllib's socket timeout restarts on every read; hard_timeout bounds the whole lookup.
+        t = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            with ln.hard_timeout(0.2):
+                while True:
+                    time.sleep(0.05)
+        self.assertLess(time.monotonic() - t, 1)
+
+    def test_every_reserved_entry_is_looked_at_and_the_current_invoice_first(self):
+        others = [("%02x" % i) * 32 for i in range(1, 5)]
+        with open(ln.SPENT, "w") as f:
+            json.dump({h: {"status": "reserved", "reserved_msat": 1000, "spent_msat": 0} for h in others + [HASH]}, f)
+        seen = []
+        real = ln.wallet
+        ln.wallet = lambda command, timeout=30, refused_ok=False: (seen.append(command["hash"]), None)[1]
+        try:
+            ln.release_failed(ln.reserved_hashes(), first=HASH)
+        finally:
+            ln.wallet = real
+        self.assertEqual(seen[0], HASH)
+        self.assertEqual(sorted(seen), sorted(others + [HASH]))
+
+    def test_an_invoice_that_expires_during_the_lookups_is_not_sent(self):
+        self.saved_invoice()
+        real, real_now = ln.release_failed, ln.now_ms
+
+        def slow_lookups(*a, **k):
+            ln.now_ms = lambda: real_now() + 10 ** 12  # the lookups used up the invoice's life
+        ln.release_failed = slow_lookups
+        try:
+            code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        finally:
+            ln.release_failed, ln.now_ms = real, real_now
+        self.assertNotEqual(code, 0)
+        self.assertIn("expired", err)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.capsulectl_calls(), [])
 
     def test_bad_arguments(self):
         for args in (["pay", "conv 1", "500000", DIGEST, CHECK], ["pay", "conv_1", "0500", DIGEST, CHECK], ["pay", "conv_1", "500000", "AB" * 32, CHECK], ["pay", "conv_1", "500000", DIGEST, "AB" * 32], ["pay", "conv_1", "500000", DIGEST]):

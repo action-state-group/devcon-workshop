@@ -48,16 +48,42 @@ case "${1:-}" in
   *) usage ;;
 esac
 
-step() { printf '\n== %s\n' "$*"; }
+# Each step's elapsed seconds are kept and printed when the check ends (pass or fail), so a slow check
+# names its slow step (#134).
+step_names=() step_secs=() step_started=0
+step_end() {
+  if [ "${#step_names[@]}" -gt "${#step_secs[@]}" ]; then step_secs+=("$((SECONDS - step_started))"); fi
+}
+step() {
+  step_end
+  step_names+=("$*") step_started=$SECONDS
+  printf '\n== %s\n' "$*"
+}
+step_report() {
+  local i
+  step_end
+  [ "${#step_names[@]}" -gt 0 ] || return 0
+  printf '\n== step times (seconds), total %s\n' "$SECONDS"
+  for i in "${!step_names[@]}"; do printf '%6s  %s\n' "${step_secs[$i]}" "${step_names[$i]}"; done
+}
 
 # Everything a run creates in Docker is removed on exit, pass or fail: the Studio layer's per-run tag
 # here, and the image tier's images and containers through its `cleanup`.
 studio_tag=""
+layer_pids=() layer_names=() layer_logs=""
 on_exit() {
+  step_report
+  # An interrupt or a failure while the layer tests run together: stop each job and its container, drop the logs.
+  for p in ${layer_pids[@]+"${layer_pids[@]}"}; do kill -- "-$p" 2>/dev/null || kill "$p" 2>/dev/null || true; done
+  for n in ${layer_names[@]+"${layer_names[@]}"}; do docker rm -fv "$n" >/dev/null 2>&1 || true; done
+  if [ -n "$layer_logs" ]; then rm -rf "$layer_logs"; fi
   if [ -n "$studio_tag" ]; then docker image rm -f "$studio_tag" >/dev/null 2>&1 || true; fi
   if declare -F cleanup >/dev/null; then cleanup; fi
 }
 trap on_exit EXIT
+# An interrupt or a TERM runs on_exit too (it stops the layer jobs and removes what they made).
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # The linters, pinned by version and sha256 and fetched once into the user cache (CI fetches them each
 # run), so the local check and the pull request job run the same binaries: a distribution's shellcheck
@@ -181,12 +207,37 @@ studio_layer() {
   docker run --rm "$t" /opt/devcon8/tests/studio-layer.sh
   step "studio: a home volume of the older image asks before its deal store moves (tests/studio-migrate.sh)"
   tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"
-  step "studio: demo steps 1-4 (tests/studio-e2e.sh)"
-  docker run --rm "$t" /opt/devcon8/tests/studio-e2e.sh
-  step "studio: demo step 5, the History cards and the staple (tests/studio-card.sh; waits for a checkpoint)"
-  docker run --rm "$t" /opt/devcon8/tests/studio-card.sh
-  step "studio: demo step 6, the dispute, the ruling and both cards (tests/studio-ruling.sh; waits for checkpoints)"
-  docker run --rm "$t" /opt/devcon8/tests/studio-ruling.sh
+  # The three tests below share nothing (each docker run has its own named container and home, publishes no port),
+  # and steps 5 and 6 each wait about five minutes for a checkpoint, so they run at the same time: the layer tier
+  # takes the longest one, not the sum (#134). The migrate test above stays serial: it starts unnamed containers and a
+  # volume of its own, which an interrupt could not clean up from here. Each job's output is kept and printed in order
+  # with its own time, and a failing job fails the check.
+  step "studio: demo steps 1-4, 5 (History cards; waits for a checkpoint) and 6 (the dispute; waits for checkpoints), run at the same time"
+  local names=(e2e card ruling) i rc=0 t0=$SECONDS
+  layer_logs=$(mktemp -d)
+  layer_pids=() layer_names=()
+  # job NAME CMD...: runs CMD in the background with its output, exit status and seconds kept under NAME.
+  job() {
+    local n=$1; shift
+    # Job control gives each job its own process group, so an interrupt can stop the job and what it started.
+    set -m
+    (s0=$SECONDS; rc=0; "$@" || rc=$?; echo "$((SECONDS - s0))" >"$layer_logs/$n.secs"; echo "$rc" >"$layer_logs/$n.rc") >"$layer_logs/$n.log" 2>&1 &
+    layer_pids+=($!)
+    set +m
+  }
+  for i in e2e card ruling; do
+    layer_names+=("dw-check-$$-$i") # removed with its job on an interrupt
+    job "$i" docker run --rm --name "dw-check-$$-$i" "$t" "/opt/devcon8/tests/studio-$i.sh"
+  done
+  wait "${layer_pids[@]}" || true
+  for i in "${names[@]}"; do
+    printf '\n-- studio %s (tests/studio-%s.sh): %s s\n' "$i" "$i" "$(cat "$layer_logs/$i.secs" 2>/dev/null || echo '?')"
+    cat "$layer_logs/$i.log"
+    [ "$(cat "$layer_logs/$i.rc" 2>/dev/null || echo 1)" = 0 ] || { echo "studio $i: FAILED" >&2; rc=1; }
+  done
+  rm -rf "$layer_logs"; layer_logs=""; layer_pids=() layer_names=()
+  echo "the three ran in $((SECONDS - t0)) s"
+  return "$rc"
 }
 
 # The paths that start studio.yml on a pull request (its `on.pull_request.paths`), as shell patterns.
