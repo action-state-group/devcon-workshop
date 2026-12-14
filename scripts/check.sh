@@ -197,14 +197,28 @@ studio_layer() {
   studio/build.sh "check-$$"
   step "studio: layer contents"
   docker run --rm "$t" /opt/devcon8/tests/studio-layer.sh
-  step "studio: a home volume of the older image asks before its deal store moves (tests/studio-migrate.sh)"
-  tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"
-  step "studio: demo steps 1-4 (tests/studio-e2e.sh)"
-  docker run --rm "$t" /opt/devcon8/tests/studio-e2e.sh
-  step "studio: demo step 5, the History cards and the staple (tests/studio-card.sh; waits for a checkpoint)"
-  docker run --rm "$t" /opt/devcon8/tests/studio-card.sh
-  step "studio: demo step 6, the dispute, the ruling and both cards (tests/studio-ruling.sh; waits for checkpoints)"
-  docker run --rm "$t" /opt/devcon8/tests/studio-ruling.sh
+  # The four tests below share nothing (each docker run has its own container and home; the migrate test its own
+  # per-run volume, publishes no port), and steps 5 and 6 each wait about five minutes for a checkpoint, so they
+  # run at the same time: the layer tier takes the longest one, not the sum (#134). Each job's output is kept
+  # and printed in order with its own time, and a failing job fails the check.
+  step "studio: migrate, demo steps 1-4, 5 (History cards; waits for a checkpoint) and 6 (the dispute; waits for checkpoints), run at the same time"
+  local logs names=(migrate e2e card ruling) pids=() i rc=0 t0=$SECONDS
+  logs=$(mktemp -d)
+  (tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"; echo $? >"$logs/migrate.rc") >"$logs/migrate.log" 2>&1 &
+  pids+=($!)
+  for i in e2e card ruling; do
+    (docker run --rm "$t" "/opt/devcon8/tests/studio-$i.sh"; echo $? >"$logs/$i.rc") >"$logs/$i.log" 2>&1 &
+    pids+=($!)
+  done
+  wait "${pids[@]}" || true
+  for i in "${names[@]}"; do
+    printf '\n-- studio %s (tests/studio-%s.sh)\n' "$i" "$i"
+    cat "$logs/$i.log"
+    [ "$(cat "$logs/$i.rc" 2>/dev/null || echo 1)" = 0 ] || { echo "studio $i: FAILED" >&2; rc=1; }
+  done
+  rm -rf "$logs"
+  echo "the four ran in $((SECONDS - t0)) s"
+  return "$rc"
 }
 
 # The paths that start studio.yml on a pull request (its `on.pull_request.paths`), as shell patterns.
