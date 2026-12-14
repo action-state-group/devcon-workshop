@@ -41,7 +41,7 @@ tx=$(ref "$conv")
 capsulectl --profile deal deal settle --deal "$(jq -r .deal_id "$HOME/deals/$conv/deal.json")" --sent --check "$check" \
   --payment-ref-type x402.transaction --payment-ref-network eip155:84532 >/dev/null \
   || { echo "pay-x402: the payment was not allowed to leave (nothing was paid)" >&2; exit 1; }
-capsulectl --profile deal deal settle --deal "$(jq -r .deal_id "$HOME/deals/$conv/deal.json")" --check "$check" --status settled \
+capsulectl --profile deal deal settle --deal "$(jq -r .deal_id "$HOME/deals/$conv/deal.json")" --check "$check" --status settled --rail simulated \
   --payment-ref "$tx" --payment-ref-network eip155:84532 --out "$out/payer-leg.json" >/dev/null \
   || { echo "pay-x402: the payer leg was not sealed" >&2; exit 1; }
 echo "SIMULATED x402 payment of $cents cents (Base Sepolia test USDC, no money moved)."

@@ -85,7 +85,7 @@ offer)
   res=$(deal offer --input "$dir/offer.json" --out "$dir/outgoing/offer.sent.json")
   id=$(jq -r .deal_id <<<"$res")
   admit "$dir" "$id" "$minor" "$c"
-  rail=x402; [ "$c" = BTC ] && rail=lightning
+  rail=simulated; [ "$c" = BTC ] && rail=lightning
   jq -n --arg v "$verbatim" --argjson m "$minor" --arg i "$ITEM" \
     '{verbatim:$v, party_role:"seller", min_total_minor:$m, asked:{item:$i, quantity:1}, allowed:["offer","commit"]}' >"$dir/intent.json"
   jq -n --arg r "$rail" '{type:"purchase", who:{name:"Workshop buyer"}, recourse:{rail:$r, refundable:false}}' >"$dir/opening.json"
@@ -118,7 +118,7 @@ agree-buyer)
   whole "$minor" price; cur "$c"; need_file "$file"
   max=${max:-$minor}; whole "$max" max; [ "$max" -ge "$minor" ] || die "--max is at least the price"
   [[ $shop =~ ^[a-z0-9._-]+@agentboxnanda\.org$ ]] || die "--shop is the shop's address"
-  [ "$rail" = x402 ] || [ "$rail" = lightning ] || die "--rail is x402 or lightning"
+  [ "$rail" = simulated ] || [ "$rail" = lightning ] || die "--rail is simulated or lightning"
   [ ! -e "$dir/deal.json" ] || die "this conversation already has a deal"
   # What the file says must be what the user allowed: a seller's offer to this profile's key, for the sale's item, at the price and
   # in the currency asked, with one row the buyer owes, no referee, and time left to agree. Its digest is the one to agree to.
@@ -149,6 +149,7 @@ received)
   dir=$(conv_dir "$1"); id=$(deal_id "$dir"); need_file "$2"; amount=$3 fee=$4 rtype=$5 ref=$6 net=${7:-}
   receive_for "$id" "$2" >/dev/null || die "the payer leg was not kept"
   flags=(--payment-ref-type "$rtype" --payment-ref "$ref"); [ -z "$net" ] || flags+=(--payment-ref-network "$net")
+  [ "$rtype" != x402.transaction ] || flags+=(--rail simulated) # the workshop's x402 payment moves no money
   if [ "$rtype" = ln.payment_hash ]; then
     # A Lightning payment is sealed with its proof: the preimage `lightning receive` kept in the 0600 transaction file goes to
     # `deal settle` on standard input (never as an argument), with the node id the payment came to, from the invoice file.

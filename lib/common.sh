@@ -78,14 +78,14 @@ pin_rules_checker() {
   pin=$(mktemp "${TMPDIR:-/tmp}/rules-checker-XXXXXX.json") || return 1
   jq -n --arg cmd "$root/capsule-engine" --arg e "$EVERYDAY_DEFINITION_DIGEST" --arg s "$SELLER_DEFINITION_DIGEST" \
     '{command: [$cmd, "guard", "check"], kind: "deal", definition_digests: [$e, $s]}' > "$pin" || return 1
-  capsulectl --profile deal profile update --rules-checker "$pin" >/dev/null
+  capsulectl --profile deal deal pin --rules-checker "$pin" >/dev/null
   rc=$?
   rm -f "$pin"
   return $rc
 }
 # A run that only sells has no rules checker: asg/seller/0.1.5 allows the rails card and p2p only, so it would pause every
 # workshop sale (x402, Lightning) for a person who is not there. Person-set limits could allow them (capsule-engine#314).
-unpin_rules_checker() { capsulectl --profile deal profile update --rules-checker "" >/dev/null; }
+unpin_rules_checker() { capsulectl --profile deal deal pin --rules-checker "" >/dev/null; }
 
 # Install each bundled plugin into the volume when its installed version, or the archive it came from,
 # differs from this image's (the lexe-wallet fork build carries the same version as the release).

@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
     && python3 -m venv /opt/devcon8/studio/venv \
     && /opt/devcon8/studio/venv/bin/pip install --no-cache-dir -r /tmp/studio-requirements.txt \
     && rm /tmp/studio-requirements.txt
-# The checkout sits under capsulectl's trusted plugin root: `capsulectl profile update --rules-checker`
+# The checkout sits under capsulectl's trusted plugin root: `capsulectl deal pin --rules-checker`
 # refuses a checker anywhere else, and `terms publish` pins scripts/studio/terms-checker from here.
 RUN mkdir -p /usr/local/lib/capsulectl/plugins \
     && git clone --filter=blob:none "$STUDIO_SKILLS_REPO" /usr/local/lib/capsulectl/plugins/terms-pack-studio \
