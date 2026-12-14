@@ -506,6 +506,45 @@ class Lightning(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertLessEqual(seen[0], 2)
 
+    def test_the_lookup_cannot_outlast_its_deadline_even_when_the_answer_trickles(self):
+        # urllib's socket timeout restarts on every read; hard_timeout bounds the whole lookup.
+        t = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            with ln.hard_timeout(0.2):
+                while True:
+                    time.sleep(0.05)
+        self.assertLess(time.monotonic() - t, 1)
+
+    def test_every_reserved_entry_is_looked_at_and_the_current_invoice_first(self):
+        others = [("%02x" % i) * 32 for i in range(1, 5)]
+        with open(ln.SPENT, "w") as f:
+            json.dump({h: {"status": "reserved", "reserved_msat": 1000, "spent_msat": 0} for h in others + [HASH]}, f)
+        seen = []
+        real = ln.wallet
+        ln.wallet = lambda command, timeout=30, refused_ok=False: (seen.append(command["hash"]), None)[1]
+        try:
+            ln.release_failed(ln.reserved_hashes(), first=HASH)
+        finally:
+            ln.wallet = real
+        self.assertEqual(seen[0], HASH)
+        self.assertEqual(sorted(seen), sorted(others + [HASH]))
+
+    def test_an_invoice_that_expires_during_the_lookups_is_not_sent(self):
+        self.saved_invoice()
+        real, real_now = ln.release_failed, ln.now_ms
+
+        def slow_lookups(*a, **k):
+            ln.now_ms = lambda: real_now() + 10 ** 12  # the lookups used up the invoice's life
+        ln.release_failed = slow_lookups
+        try:
+            code, _, err = self.run_ln("pay", "conv_1", "500000", DIGEST, CHECK)
+        finally:
+            ln.release_failed, ln.now_ms = real, real_now
+        self.assertNotEqual(code, 0)
+        self.assertIn("expired", err)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.capsulectl_calls(), [])
+
     def test_bad_arguments(self):
         for args in (["pay", "conv 1", "500000", DIGEST, CHECK], ["pay", "conv_1", "0500", DIGEST, CHECK], ["pay", "conv_1", "500000", "AB" * 32, CHECK], ["pay", "conv_1", "500000", DIGEST, "AB" * 32], ["pay", "conv_1", "500000", DIGEST]):
             self.assertEqual(self.run_ln(*args)[0], 2, args)

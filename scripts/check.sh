@@ -70,12 +70,20 @@ step_report() {
 # Everything a run creates in Docker is removed on exit, pass or fail: the Studio layer's per-run tag
 # here, and the image tier's images and containers through its `cleanup`.
 studio_tag=""
+layer_pids=() layer_names=() layer_logs=""
 on_exit() {
   step_report
+  # An interrupt or a failure while the layer tests run together: stop each job and its container, drop the logs.
+  for p in ${layer_pids[@]+"${layer_pids[@]}"}; do kill -- "-$p" 2>/dev/null || kill "$p" 2>/dev/null || true; done
+  for n in ${layer_names[@]+"${layer_names[@]}"}; do docker rm -fv "$n" >/dev/null 2>&1 || true; done
+  if [ -n "$layer_logs" ]; then rm -rf "$layer_logs"; fi
   if [ -n "$studio_tag" ]; then docker image rm -f "$studio_tag" >/dev/null 2>&1 || true; fi
   if declare -F cleanup >/dev/null; then cleanup; fi
 }
 trap on_exit EXIT
+# An interrupt or a TERM runs on_exit too (it stops the layer jobs and removes what they made).
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # The linters, pinned by version and sha256 and fetched once into the user cache (CI fetches them each
 # run), so the local check and the pull request job run the same binaries: a distribution's shellcheck
@@ -202,21 +210,30 @@ studio_layer() {
   # run at the same time: the layer tier takes the longest one, not the sum (#134). Each job's output is kept
   # and printed in order with its own time, and a failing job fails the check.
   step "studio: migrate, demo steps 1-4, 5 (History cards; waits for a checkpoint) and 6 (the dispute; waits for checkpoints), run at the same time"
-  local logs names=(migrate e2e card ruling) pids=() i rc=0 t0=$SECONDS
-  logs=$(mktemp -d)
-  (tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"; echo $? >"$logs/migrate.rc") >"$logs/migrate.log" 2>&1 &
-  pids+=($!)
+  local names=(migrate e2e card ruling) i rc=0 t0=$SECONDS
+  layer_logs=$(mktemp -d)
+  layer_pids=() layer_names=()
+  # job NAME CMD...: runs CMD in the background with its output, exit status and seconds kept under NAME.
+  job() {
+    local n=$1; shift
+    # Job control gives each job its own process group, so an interrupt can stop the job and what it started.
+    set -m
+    (s0=$SECONDS; rc=0; "$@" || rc=$?; echo "$((SECONDS - s0))" >"$layer_logs/$n.secs"; echo "$rc" >"$layer_logs/$n.rc") >"$layer_logs/$n.log" 2>&1 &
+    layer_pids+=($!)
+    set +m
+  }
+  job migrate tests/studio-migrate.sh "$t" "$(. studio/versions.lock; echo "$STUDIO_BASE")"
   for i in e2e card ruling; do
-    (docker run --rm "$t" "/opt/devcon8/tests/studio-$i.sh"; echo $? >"$logs/$i.rc") >"$logs/$i.log" 2>&1 &
-    pids+=($!)
+    layer_names+=("dw-check-$$-$i") # removed with its job on an interrupt
+    job "$i" docker run --rm --name "dw-check-$$-$i" "$t" "/opt/devcon8/tests/studio-$i.sh"
   done
-  wait "${pids[@]}" || true
+  wait "${layer_pids[@]}" || true
   for i in "${names[@]}"; do
-    printf '\n-- studio %s (tests/studio-%s.sh)\n' "$i" "$i"
-    cat "$logs/$i.log"
-    [ "$(cat "$logs/$i.rc" 2>/dev/null || echo 1)" = 0 ] || { echo "studio $i: FAILED" >&2; rc=1; }
+    printf '\n-- studio %s (tests/studio-%s.sh): %s s\n' "$i" "$i" "$(cat "$layer_logs/$i.secs" 2>/dev/null || echo '?')"
+    cat "$layer_logs/$i.log"
+    [ "$(cat "$layer_logs/$i.rc" 2>/dev/null || echo 1)" = 0 ] || { echo "studio $i: FAILED" >&2; rc=1; }
   done
-  rm -rf "$logs"
+  rm -rf "$layer_logs"; layer_logs=""; layer_pids=() layer_names=()
   echo "the four ran in $((SECONDS - t0)) s"
   return "$rc"
 }
