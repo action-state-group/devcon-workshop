@@ -308,6 +308,12 @@ class Mbx(unittest.TestCase):
         self.assertEqual(r.exception.code, 4)
         self.assertEqual(out.getvalue(), "")
 
+    def test_only_a_real_message_id_counts_as_sent(self):
+        for bad in ({}, {"message": {"id": True}}, {"id": None}, {"id": ""}, {"id": "a\n"}, {"message": {"id": ["x"]}}, {"id": 1.5}):
+            self.assertIsNone(mbx.sent_id(bad), bad)
+        self.assertEqual(mbx.sent_id({"message": {"id": "m_1"}}), "m_1")
+        self.assertEqual(mbx.sent_id({"id": 7}), "7")
+
     def test_wait_stays_under_the_tool_timeout(self):
         # trader.yaml gives the developer extension 300 s per call; a longer wait is killed mid-call.
         import re

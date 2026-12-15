@@ -556,8 +556,12 @@ def attachments(kind, rest):
 
 def sent_id(r):
     m = r.get("message") if isinstance(r.get("message"), dict) else r
-    i = str(m.get("id") or "")
-    return i if ID.match(i) else None
+    i = m.get("id")
+    # A string or a number only: str(True) would pass the pattern. fullmatch, because `$` also matches before a final newline.
+    if isinstance(i, bool) or not isinstance(i, (str, int)):
+        return None
+    i = str(i)
+    return i if ID.fullmatch(i) else None
 
 
 def main(argv):
