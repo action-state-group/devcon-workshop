@@ -224,9 +224,10 @@ prompt: |
   with the proposal's content_digest. If they match, keep the payee leg (`dealv1 keep <conversation>
   ~/deals/<conversation>/payee-leg.json`), send `mbx confirm <conversation> "<thanks>"` and note that message in
   the deal. {% if pay == "lexe" %}Tell your user where the sticker is.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
-  printed it for this purchase (for "Payment sent: $0.50 (a simulated payment: no money moved).", "$0.50": the amount you paid, never the 50-cent ceiling),
-  and that it arrived and where it is saved: say "it arrived and is saved at <the real path>", with the real folder name in place of
-  `<conversation>` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say it did not arrive instead.
+  printed it for this purchase (for "Payment sent: $0.50 (a simulated payment: no money moved).", "$0.50": the amount you paid, never the 50-cent ceiling)
+  with the words "(a simulated payment: no money moved)" after it, and that it arrived and where it is saved: say "It arrived and is saved at <the real path>",
+  the path `mbx wait` listed for the sticker in `files` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say
+  "I can't find the sticker file at <that path>." instead. Example: "I bought one digital fox sticker for $0.50 (a simulated payment: no money moved). It arrived and is saved at ~/deals/<real folder>/sticker.png."
   Claim nothing more about the outcome. That line is your one finished-deal line for a purchase.{% endif %}
 
   Keep going: call `mbx wait` again and again (it waits up to 90 s a call; exit 3 just means nothing
