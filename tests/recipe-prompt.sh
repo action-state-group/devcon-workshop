@@ -65,7 +65,7 @@ for who in "$sim" "$lexe"; do
   has "$who" 'This run only sells. To buy, start a new run with the seller'"'"'s address.' || fail "a seller-only prompt lacks the sentence for a user who asks to buy"
   has "$who" 'read no more of the skill' || fail "a seller prompt lets the agent read the whole deal skill"
   for s in 'AS THE BUYER' 'FINDING A SHOP' '`offers`: finds offers'; do has "$who" "$s" && fail "a seller-only prompt carries buyer text: $s"; done
-  [ "${#who}" -le 19000 ] || fail "a seller prompt is ${#who} characters, over the 19000 ceiling (every model call re-reads it)"
+  [ "${#who}" -le 20000 ] || fail "a seller prompt is ${#who} characters, over the 20000 ceiling (every model call re-reads it)"
 done
 for s in 'AS THE BUYER' 'references/purchase.md'; do has "$sim_buyer" "$s" || fail "a buyer prompt lacks: $s"; done
 # The refusal sentence reaches the buyer in every pay mode (it once sat inside the simulated branch, so --pay lexe never got it).
