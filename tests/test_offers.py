@@ -36,6 +36,8 @@ CATALOG = {"specVersion": "1.0", "entries": [
 ]}
 
 
+KEYJ = '{"deal_key": "' + "ab" * 32 + '"}'
+
 class Fake(http.server.BaseHTTPRequestHandler):
     log = []  # (method, path) of every request, all fakes
     extra = []   # more workshop agents the Index lists, per test
@@ -233,11 +235,11 @@ class Offers(unittest.TestCase):
             with open(os.path.join(self.tmp.name, ".devcon8", "offers.json"), "w") as f:
                 f.write(junk)
             Fake.log.clear()
-            r = self.run_bin(MBX, "send", A, "x")
+            r = self.run_bin(MBX, "send", A, "x", KEYJ)
             self.assertEqual(r.returncode, 2, junk)
             self.assertEqual(Fake.log, [], junk)
         self.assertEqual(self.offers("reset").returncode, 0)
-        self.assertEqual(self.run_bin(MBX, "send", A, "x").returncode, 0)
+        self.assertEqual(self.run_bin(MBX, "send", A, "x", KEYJ).returncode, 0)
 
     def test_a_price_over_the_cap_in_one_source_is_not_hidden_by_another(self):
         r = self.offers("find", "fox sticker", "--max-sats", "1", "--catalog", self.url + "/big.json")
@@ -293,7 +295,7 @@ class Offers(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp.name, ".devcon8"), exist_ok=True)
         with open(os.path.join(self.tmp.name, ".devcon8", "offers.json"), "w") as f:
             json.dump({}, f)
-        self.assertEqual(self.run_bin(MBX, "send", A, "x").returncode, 2)
+        self.assertEqual(self.run_bin(MBX, "send", A, "x", KEYJ).returncode, 2)
         with open(os.path.join(self.tmp.name, ".devcon8", "offers.json"), "w") as f:
             f.write("[]")
         self.assertEqual(self.offers("show").returncode, 0)      # no traceback on a non-object state
@@ -345,7 +347,7 @@ class Offers(unittest.TestCase):
     def test_no_send_before_the_pick(self):
         self.find()
         Fake.log.clear()
-        r = self.run_bin(MBX, "send", A, "one fox sticker")
+        r = self.run_bin(MBX, "send", A, "one fox sticker", KEYJ)
         self.assertEqual(r.returncode, 2)
         self.assertIn("has not picked", r.stderr)
         self.assertEqual(Fake.log, [])                # not even a request to the mailbox gateway
@@ -355,7 +357,7 @@ class Offers(unittest.TestCase):
         for args in (["1"], ["x", "--said", "yes"], ["9", "--said", "yes"], ["1", "--said", " "]):
             self.assertEqual(self.offers("pick", *args).returncode, 2, args)
         self.assertEqual(self.state()["status"], "pending")
-        self.assertEqual(self.run_bin(MBX, "send", A, "x").returncode, 2)
+        self.assertEqual(self.run_bin(MBX, "send", A, "x", KEYJ).returncode, 2)
 
     def test_send_only_to_the_picked_offer_then_the_pick_is_spent(self):
         self.find()
@@ -364,11 +366,11 @@ class Offers(unittest.TestCase):
         picked = json.loads(r.stdout)["address"]
         other = B if picked == A else A
         Fake.log.clear()
-        r = self.run_bin(MBX, "send", other, "x")
+        r = self.run_bin(MBX, "send", other, "x", KEYJ)
         self.assertEqual(r.returncode, 2)
         self.assertIn("not the offer the user picked", r.stderr)
         self.assertEqual(Fake.log, [])
-        r = self.run_bin(MBX, "send", picked, "one fox sticker")
+        r = self.run_bin(MBX, "send", picked, "one fox sticker", KEYJ)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(Fake.log, [("POST", "/mbox/api/v1/messages")])
         self.assertEqual(self.state()["status"], "spent")
@@ -377,28 +379,28 @@ class Offers(unittest.TestCase):
         self.find()
         self.assertEqual(self.offers("clear").returncode, 0)
         Fake.log.clear()
-        r = self.run_bin(MBX, "send", A, "x")
+        r = self.run_bin(MBX, "send", A, "x", KEYJ)
         self.assertEqual(r.returncode, 2)
         self.assertEqual(Fake.log, [])
         self.assertEqual(self.offers("pick", "1", "--said", "yes").returncode, 2)
         self.assertEqual(self.offers("reset").returncode, 0)
-        self.assertEqual(self.run_bin(MBX, "send", A, "x").returncode, 0)  # as before: a typed address
+        self.assertEqual(self.run_bin(MBX, "send", A, "x", KEYJ).returncode, 0)  # as before: a typed address
 
     def test_a_spent_pick_allows_a_retry_to_the_same_seller_only(self):
         self.find()
         picked = json.loads(self.offers("pick", "1", "--said", "this").stdout)["address"]
         other = B if picked == A else A
-        self.assertEqual(self.run_bin(MBX, "send", picked, "x").returncode, 0)
+        self.assertEqual(self.run_bin(MBX, "send", picked, "x", KEYJ).returncode, 0)
         self.assertEqual(self.state()["status"], "spent")
         Fake.log.clear()
-        self.assertEqual(self.run_bin(MBX, "send", other, "x").returncode, 2)
+        self.assertEqual(self.run_bin(MBX, "send", other, "x", KEYJ).returncode, 2)
         self.assertEqual(Fake.log, [])
-        self.assertEqual(self.run_bin(MBX, "send", picked, "x").returncode, 0)
+        self.assertEqual(self.run_bin(MBX, "send", picked, "x", KEYJ).returncode, 0)
 
     # 4: a typed address works as before
     def test_typed_address_unchanged(self):
         Fake.log.clear()
-        r = self.run_bin(MBX, "send", B, "one fox sticker")
+        r = self.run_bin(MBX, "send", B, "one fox sticker", KEYJ)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(Fake.log, [("POST", "/mbox/api/v1/messages")])
         self.assertEqual(json.loads(r.stdout), {"conversation": "conv_1", "to": B})
@@ -410,7 +412,7 @@ class Offers(unittest.TestCase):
         self.assertIn("No offers found", r.stdout)
         self.assertIn("Nothing was bought", r.stdout)
         Fake.log.clear()
-        self.assertEqual(self.run_bin(MBX, "send", A, "x").returncode, 2)   # a search that found nothing closes the buy
+        self.assertEqual(self.run_bin(MBX, "send", A, "x", KEYJ).returncode, 2)   # a search that found nothing closes the buy
         self.assertEqual(Fake.log, [])
         self.assertEqual(self.offers("pick", "1", "--said", "yes").returncode, 2)
 
