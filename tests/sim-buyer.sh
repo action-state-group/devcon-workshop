@@ -55,7 +55,11 @@ for PRICE in 50 40; do
   jq -e 'all(.differences[]?; .rule != "recourse_changed")' "pay-$PRICE.check.json" >/dev/null || fail "the pay check says the rail changed"
   case $(jq -r .verdict "pay-$PRICE.check.json") in
     pass) fail "unreachable: a pass was refused above" ;;
-    pause) jq -r .approval_text "pay-$PRICE.check.json" > card.txt
+    pause) # The question the agent asks goes in the chat, never in the card file: a card with anything added is not the card checked.
+           { jq -r .approval_text "pay-$PRICE.check.json"; echo "Should I go ahead and pay? If you say no, I'll hold the order."; } > card-extra.txt
+           if r=$(deal buyer note --deal "$id" --kind approval --check "$cid" --choice proceed --said "yes, pay" --shown-card card-extra.txt 2>/dev/null) && [ "$(jq -r .proceed <<<"$r" 2>/dev/null)" = true ]; then
+             fail "an approval was sealed on a card file with the closing question added"; fi
+           jq -r .approval_text "pay-$PRICE.check.json" > card.txt
            r=$(deal buyer note --deal "$id" --kind approval --check "$cid" --choice proceed --said "yes, pay" --shown-card card.txt)
            [ "$(jq -r .proceed <<<"$r")" = true ] || fail "the approval did not proceed: $r" ;;
     *) jq . "pay-$PRICE.check.json"; fail "pay check: $(jq -r .verdict "pay-$PRICE.check.json")" ;;

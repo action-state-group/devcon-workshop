@@ -71,8 +71,8 @@ prompt: |
   before every act (commit, pay). Act only when the check returns `"proceed": true`, or when
   the approval you sealed for it does, as the skill says:
   - `"verdict": "pass"` (`"proceed": true`): the check itself is the authority; act and note it.
-  - `"verdict": "pause"`: show the user `approval_text` exactly, save it to a file, end it with exactly
-    this line: for a pay check "Should I go ahead and pay <the amount as the card words it>? If you say no, I'll hold the order.",
+  - `"verdict": "pause"`: show the user `approval_text` exactly and save only that text to a file (never add anything to the file). Then, as a separate line in the chat, ask exactly:
+    for a pay check "Should I go ahead and pay <the amount as the card words it>? If you say no, I'll hold the order.",
     for a delivery check "Should I send the sticker now? The buyer has already paid. If you say no, I won't send it.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
     --choice proceed --said "<their words>" --shown-card <file>` when they agree, `--choice hold`
     otherwise; act only if that returns `"proceed": true`.
@@ -143,15 +143,15 @@ prompt: |
      ~/deals/<conversation>/payer-leg.json <credited_msat> <fee_msat> ln.payment_hash <payment_hash>`.{% else %}Seal what you received: `dealv1 received <conversation>
      ~/deals/<conversation>/payer-leg.json 50 0 x402.transaction "$(pay-x402 ref <conversation>)" eip155:84532`.{% endif %}
      Then tell your user the `say` line `dealv1 received` printed, exactly as printed.
-  4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If it does not say `"proceed": true`, send nothing and
+  4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If it does not say `"proceed": true`, send nothing, tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"` and
      tell your user why. When it paused, show your user its card and seal their answer as the approval step says; only when that
      says `"proceed": true` is the check passed (do not run `dealv1 check` again: `dealv1 deliver` uses the check it saved). If
-     they say no, hold: do not deliver, and tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"`. When the check passed (or they said yes), `mbx deliver <conversation> <deal_id> "<a short note>" --attach
+     they say no, hold: do not deliver, and tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"`. Only when the check says `"proceed": true` (or the approval you sealed does), `mbx deliver <conversation> <deal_id> "<a short note>" --attach
      /opt/devcon8/agent/fixtures/sticker.png --attach ~/deals/<conversation>/outgoing/payee-leg.json`; only once that
      succeeded, seal the delivery with `dealv1 deliver <conversation>` (it records what you handed over on that passing check).
      Note the delivery message too. Then tell your user the outcome in ONE first-person sentence and nothing else, using the real folder name from `mbx wait`'s `files` paths (never the placeholder). When both `mbx deliver` and `dealv1 deliver` succeeded:
      that you sold the sticker, the amount exactly as the `say` line wrote it (with its "(a simulated payment: no money moved)" when it has that), that you sent it to the buyer, and where the deal's files are. Example: "I sold one digital fox sticker for $0.50
-     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed (it exited 1 or 2, so nothing was sent): first tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"` (the buyer's `mbx wait` then shows `kind: cancel`; without it the buyer waits for ever), then say "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` exited 4 (the mailbox gave no answer after 30 s, so the sticker may have gone out): send no cancel and say "Payment was received, but I can't tell whether the sticker was sent." When `mbx deliver` succeeded but `dealv1 deliver` failed:
+     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed (it exited 1 or 2, so nothing was sent): first tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"` (the buyer's `mbx wait` then shows `kind: cancel`; without it the buyer waits for ever), then say "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` exited 4 (the mailbox gave no answer, or an unreadable or gateway-error one, so the sticker may have gone out): send no cancel and say "Payment was received, but I can't tell whether the sticker was sent." When `mbx deliver` succeeded but `dealv1 deliver` failed:
      "I sent the sticker to the buyer, but couldn't record the delivery: <reason>." (the sticker has already gone out, so never say it was not sent). Keep <reason> to a few plain words (for example "the sticker file is missing"): no paths, digests, times or tracebacks.
      No list, no tool or command names, no file names, no JSON, and do not repeat what a tool printed. That sentence is your one finished-deal line for a sale: say it once, never again for the same sale (not after the buyer's confirm, not when you go back to waiting), and add nothing to it: no address, no word about waiting.
   The buyer's confirm may come after the delivery: seal it as evidence (`deal note --kind evidence --input` with

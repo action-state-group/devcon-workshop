@@ -265,6 +265,33 @@ class Mbx(unittest.TestCase):
         self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
         self.assertIn("may or may not have gone through", err.getvalue())
 
+    def test_a_gateway_error_or_unreadable_answer_to_a_post_is_exit_4_not_1(self):
+        # The request may have been taken: the seller must not tell the buyer "not sent". A 4xx is a plain refusal (exit 1).
+        import http.server, threading
+        answers = {"/502": (502, b"bad gateway"), "/junk": (200, b"{not json"), "/400": (400, b"no")}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                code, body = answers[self.path]
+                self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        fresh = importlib.util.module_from_spec(spec)
+        loader.exec_module(fresh)
+        try:
+            for path, want in (("/502", 4), ("/junk", 4), ("/400", 1)):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as r:
+                    fresh.call("POST", f"http://127.0.0.1:{srv.server_port}{path}", {"x": 1}, auth=False)
+                self.assertEqual(r.exception.code, want, path)
+                # (the server thread shares stderr, so count mbx's own lines)
+                self.assertEqual(len([l for l in err.getvalue().splitlines() if l.startswith("mbx:")]), 1, err.getvalue())
+                self.assertNotIn("Traceback", err.getvalue().split("mbx:")[1] if "mbx:" in err.getvalue() else "")
+        finally:
+            srv.shutdown()
+
     def test_wait_stays_under_the_tool_timeout(self):
         # trader.yaml gives the developer extension 300 s per call; a longer wait is killed mid-call.
         import re

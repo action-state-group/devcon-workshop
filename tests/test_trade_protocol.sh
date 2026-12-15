@@ -60,9 +60,16 @@ f=$(jq -r '.files[] | select(endswith("sticker.png"))' <<<"$d"); [ "$(python3 -c
 jq -e '.files | map(split("/")|last) | index("payee-leg.json")' <<<"$d" >/dev/null || fail "the delivery's payee leg was not saved: $d"
 as buyer confirm "$conv" "Received, thank you." >/dev/null || fail "the buyer's confirm was refused"
 c=$(as seller wait 5); [ "$(jq -r .kind <<<"$c")" = confirm ] || fail "seller got no confirm: $c"
-# A seller that cannot deliver tells the buyer with a cancel, and the buyer's wait returns it (the recipe's failed-delivery step).
+# A seller that cannot deliver after the buyer paid tells the buyer with a cancel, and the buyer's wait returns it (the recipe's
+# failed-delivery step); no delivery message goes out.
 conv2=$(as buyer send shop@agentboxnanda.org "Another sticker, please." "{\"deal_key\":\"$KEY\"}" | jq -r .conversation)
 as seller wait 5 >/dev/null
-as seller reply "$conv2" cancel "the seller could not deliver" >/dev/null
+p1=$(as seller reply "$conv2" proposal "Fox sticker, 50 cents." "{$CONS}" --attach "$T/offer.sent.json" | jq -r .message_id); as buyer wait 5 >/dev/null
+as buyer reply "$conv2" accept "Agreed." "{\"proposalId\":\"$p1\",\"deal_id\":\"deal-1\",\"paid\":false}" --attach "$T/buyer-agreement.json" >/dev/null; as seller wait 5 >/dev/null
+p2=$(as seller reply "$conv2" proposal "Agreed, pay now." "{$CONS}" --attach "$T/seller-agreement.json" | jq -r .message_id); as buyer wait 5 >/dev/null
+as buyer reply "$conv2" accept "Paid." "{\"proposalId\":\"$p2\",\"deal_id\":\"deal-1\",\"paid\":true}" --attach "$T/payer-leg.json" >/dev/null; as seller wait 5 >/dev/null
+if as seller deliver "$conv2" deal-1 "Your fox sticker." --attach "$T/nope/sticker.png" --attach "$T/payee-leg.json" >/dev/null 2>&1; then fail "a delivery of a missing file went out"; fi
+as seller reply "$conv2" cancel "the sticker was not sent" >/dev/null
 c=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.conversation+" "+.you_are' <<<"$c")" = "cancel $conv2 buyer" ] || fail "the buyer was not told the delivery failed: $c"
+if as buyer wait 1 >/dev/null 2>&1; then fail "a delivery message reached the buyer after the failed delivery"; fi
 echo "ok   trade protocol: request with the deal key, offer, both agreements, paid accept with the payer leg, delivery with the payee leg, the buyer's confirm (seller may not confirm), a missing delivery file is one plain line, a failed delivery reaches the buyer as a cancel"
