@@ -238,7 +238,7 @@ def price_line(o):
         return "price not published"
     if o["currency"] == "BTC":
         return f"{o['price_minor']} msat ({o['price_minor'] / 1000:g} sats)"
-    return f"{o['price_minor']} US cents"
+    return f"${o['price_minor'] / 100:.2f}"
 
 
 def read_state():

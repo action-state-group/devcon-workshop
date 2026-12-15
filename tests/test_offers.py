@@ -254,8 +254,8 @@ class Offers(unittest.TestCase):
         self.assertIn("sources disagree", r.stdout)
         # B is first published as 50 US cents x402 in catalog.json and as 7 BTC msat lightning in other.json: one whole offer shown
         row = [l for l in block.splitlines() if "item:" in l][0]
-        self.assertTrue(("50 US cents" in row and "x402" in row) or ("7 msat" in row and "lightning" in row), row)
-        self.assertFalse("50 US cents" in row and "lightning" in row, row)
+        self.assertTrue(("$0.50" in row and "x402" in row) or ("7 msat" in row and "lightning" in row), row)
+        self.assertFalse("$0.50" in row and "lightning" in row, row)
 
     def test_the_source_and_its_own_rank_stay_paired(self):
         r = self.find()
