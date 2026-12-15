@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# test_seller_line.sh: a finished sale is one plain sentence on the seller's screen (devcon-workshop#145), and
+# dealv1's help and its error are short. Host test on the recipe text and the script; no goose or container.
+# shellcheck disable=SC2016  # backticks are literal text in the recipe
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+fail() { echo "FAIL $*" >&2; exit 1; }
+for f in trader studio; do
+  r=$(tr -s ' \n' '  ' <"$here/../agent/recipes/$f.yaml")
+  for s in 'ONE first-person sentence and nothing else' 'exactly as the `say` line wrote it' \
+    'When both `mbx deliver` and `dealv1 deliver` succeeded' 'and sent it to the buyer; the deal'"'"'s files are in' 'Payment was received, but I couldn'"'"'t send the sticker: <reason>.' 'I sent the sticker to the buyer, but couldn'"'"'t record the delivery: <reason>.' 'paid by Lightning from your wallet. It arrived and is saved at <the real path>' 'no tool or command names, no file names, no JSON' \
+    'say it once, never again for the same sale' 'no address, no word about waiting' 'no paths, digests, times or tracebacks' 'Say nothing to your user about the confirm or about empty waits' 'say it only in the sentence given above for a sale or for a purchase'; do
+    grep -qF -- "$s" <<<"$r" || fail "$f.yaml lacks the one-line sale rule: $s"
+  done
+  # The ruled received line (Sherlock2 u815/u827) is still said as printed when payment arrives.
+  grep -qF 'Then tell your user the `say` line `dealv1 received` printed, exactly as printed' <<<"$r" || fail "$f.yaml lost the received line"
+  grep -qF '(`dealv1 help`)' <<<"$r" && fail "$f.yaml still points agents at dealv1 help"
+done
+echo "ok   both recipes: the seller keeps the received line and ends with one sentence after a successful delivery"
+
+d=$here/../agent/bin/dealv1
+n=$(bash "$d" help 2>&1 | wc -l | tr -d ' ')
+[ "$n" -le 5 ] || fail "dealv1 help is $n lines"
+bash "$d" help | grep -q '^seller: offer ' || fail "dealv1 help lacks the seller commands"
+bash "$d" help | grep -q '^buyer: agree-buyer ' || fail "dealv1 help lacks the buyer commands"
+for args in "<none>" "nonsense" $'bad\nsecond'; do
+  set +e; if [ "$args" = "<none>" ]; then out=$(bash "$d" 2>&1); else out=$(bash "$d" "$args" 2>&1); fi; rc=$?; set -e
+  [ "$rc" = 2 ] || fail "dealv1 '$args' exits $rc, not 2"
+  [ "$(wc -l <<<"$out" | tr -d ' ')" = 1 ] || fail "dealv1 '$args' printed more than one line: $out"
+  grep -q 'run dealv1 help' <<<"$out" || fail "dealv1 '$args' does not point at dealv1 help"
+done
+echo "ok   dealv1: help is a short list, a bad or missing command is one line"

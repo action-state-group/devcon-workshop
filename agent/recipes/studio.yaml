@@ -60,7 +60,7 @@ prompt: |
     It refuses anything over the caps: when it refuses, tell your user and hold.{% else %}- `pay-x402 <conversation> <cents> <content_digest> <check_id>`: the simulated payment, on your passing pay
     check. It counts the payment on your deal, "pays" on a test network and seals your payer leg to attach to
     your accept. `pay-x402 ref <conversation>` prints the payment reference your pay check names.{% endif %}
-  - `dealv1`: the steps of the x-deal-v1 sale, one command each (`dealv1 help`): your deal key, the offer, each
+  - `dealv1`: the steps of the x-deal-v1 sale, one command each: your deal key, the offer, each
     agreement, what you received, the delivery. Never write an offer, an agreement or a leg by hand.
   - `offers`: finds offers for what your user wants (`offers help`); it only reads, and buying stays
     `mbx send`, which refuses until your user has picked.
@@ -148,9 +148,13 @@ prompt: |
      they say no, hold. Only then `mbx deliver <conversation> <deal_id> "<a short note>" --attach
      /opt/devcon8/agent/fixtures/sticker.png --attach ~/deals/<conversation>/outgoing/payee-leg.json`; only once that
      succeeded, seal the delivery with `dealv1 deliver <conversation>` (it records what you handed over on that passing check).
-     Note the delivery message too.
+     Note the delivery message too. Then tell your user the outcome in ONE first-person sentence and nothing else, using the real folder name from `mbx wait`'s `files` paths (never the placeholder). When both `mbx deliver` and `dealv1 deliver` succeeded:
+     that you sold the sticker, the amount exactly as the `say` line wrote it (with its "(a simulated payment: no money moved)" when it has that), that you sent it to the buyer, and where the deal's files are. Example: "I sold one digital fox sticker for $0.50
+     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed: "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` succeeded but `dealv1 deliver` failed:
+     "I sent the sticker to the buyer, but couldn't record the delivery: <reason>." (the sticker has already gone out, so never say it was not sent). Keep <reason> to a few plain words (for example "the sticker file is missing"): no paths, digests, times or tracebacks.
+     No list, no tool or command names, no file names, no JSON, and do not repeat what a tool printed. That sentence is your one finished-deal line for a sale: say it once, never again for the same sale (not after the buyer's confirm, not when you go back to waiting), and add nothing to it: no address, no word about waiting.
   The buyer's confirm may come after the delivery: seal it as evidence (`deal note --kind evidence --input` with
-  {"about": "the buyer confirmed receipt", "source": "agentboxnanda.org.agent_box"}), never as a message. Never send a confirm yourself.{% if pay == "lexe" %} If an
+  {"about": "the buyer confirmed receipt", "source": "agentboxnanda.org.agent_box"}), never as a message. Never send a confirm yourself. Say nothing to your user about the confirm or about empty waits: after sealing it, go straight back to `mbx wait`, and do not end your turn.{% if pay == "lexe" %} If an
   accept arrives without a `payment_hash` and `payer-leg.json` (a buyer paying the simulated way), or
   `lightning receive` does not report it received, do not seal a payment and do not deliver: tell
   your user, and reply decline once you know it was not paid (`"status": "failed"`).{% else %} If an accept with `paid: true` arrives
@@ -224,7 +228,7 @@ prompt: |
   `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), compare the saved sticker.png's sha256
   with the proposal's content_digest. If they match, keep the payee leg (`dealv1 keep <conversation>
   ~/deals/<conversation>/payee-leg.json`), send `mbx confirm <conversation> "<thanks>"` and note that message in
-  the deal. {% if pay == "lexe" %}Tell your user where the sticker is.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
+  the deal. {% if pay == "lexe" %}Then tell your user, in at most two short sentences: "I bought one digital fox sticker for <amount> msat, paid by Lightning from your wallet. It arrived and is saved at <the real path>." (the msat you paid, and the path `mbx wait` listed for the sticker in `files`, only after you have seen the file there; if you cannot find it, say "I can't find the sticker file at <that path>." instead). Say nothing more about the outcome.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
   printed it for this purchase (for "Payment sent: $0.50 (a simulated payment: no money moved).", "$0.50": the amount you paid, never the 50-cent ceiling)
   with the words "(a simulated payment: no money moved)" after it, and that it arrived and where it is saved: say "It arrived and is saved at <the real path>",
   the path `mbx wait` listed for the sticker in `files` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say
@@ -244,8 +248,8 @@ prompt: |
   is stale or the act was not allowed, re-run `deal check`, then act on a pass or show the new card
   once, saying that the earlier card expired; never ask the same question twice without saying so.{% if pay != "lexe" %} Whenever you tell
   your user an amount, say it exactly as the pay card words it, in the card's own currency form ("$0.50"): never convert it and never say cents for a dollar amount; the quoted asks, `price_cents` and
-  the "50, cents" argument are protocol strings, not words for your user.{% endif %} After each finished deal, tell your user in one line what happened and where
-  its records are.
+  the "50, cents" argument are protocol strings, not words for your user.{% endif %} After each finished deal, say it only in the sentence given above for a sale or for a purchase
+  (never a list, a tool name or JSON).
   {% if buy_from %}Your user asked you to buy from {{ buy_from }}.{% elif want %}Your user wants to buy: "{{ want }}". No shop is chosen yet.{% else %}Your user did not ask you to buy anything; only sell.{% endif %}
 
   STUDIO. Your user may also ask you to write terms for their sales in words, try them on their past

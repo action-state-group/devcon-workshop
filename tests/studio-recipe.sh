@@ -44,8 +44,12 @@ has "$s" 'mbx send THE PICKED ADDRESS' && fail "a typed-address Studio buyer pro
 has "$s" 'mbx send shop@agentboxnanda.org' || fail "the typed-address Studio buyer does not send to its shop"
 # The buyer's one summary line and dollar wording (devcon-workshop#141) reach the Studio prompt too, in simulated mode only.
 s=$(render "$S" simulated shop@agentboxnanda.org); l=$(render "$S" lexe shop@agentboxnanda.org)
-for m in 'Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402` printed it for this purchase' 'never print `<conversation>`' 'That line is your one finished-deal line for a purchase' 'with the words "(a simulated payment: no money moved)" after it' 'It arrived and is saved at <the real path>' 'the path `mbx wait` listed for the sticker in `files`' 'saved at ~/deals/<real folder>/sticker.png."' 'I can'"'"'t find the sticker file at <that path>.' 'never convert it and never say cents for a dollar amount'; do
+for m in 'Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402` printed it for this purchase' 'never print `<conversation>`' 'That line is your one finished-deal line for a purchase' 'with the words "(a simulated payment: no money moved)" after it' 'saved at ~/deals/<real folder>/sticker.png."' 'never convert it and never say cents for a dollar amount'; do
   has "$s" "$m" || fail "simulated studio buyer prompt lacks: $m"
   has "$l" "$m" && fail "lexe studio buyer prompt has simulated wording: $m"
+done
+for mk in 'the path `mbx wait` listed for the sticker in `files`' 'It arrived and is saved at <the real path>' 'I can'"'"'t find the sticker file at <that path>.'; do
+  has "$s" "$mk" || fail "simulated studio buyer prompt lacks: $mk"
+  has "$l" "$mk" || fail "lexe studio buyer prompt lacks: $mk"
 done
 echo "ok   studio.yaml renders in both modes with the trader protocol and the Studio section"
