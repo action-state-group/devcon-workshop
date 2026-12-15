@@ -9,13 +9,14 @@ for f in trader studio; do
   r=$(tr -s ' \n' '  ' <"$here/../agent/recipes/$f.yaml")
   for s in 'ONE first-person sentence and nothing else' 'exactly as the `say` line wrote it' \
     'When both `mbx deliver` and `dealv1 deliver` succeeded' 'and sent it to the buyer; the deal'"'"'s files are in' 'Payment was received, but I couldn'"'"'t send the sticker: <reason>.' 'I sent the sticker to the buyer, but couldn'"'"'t record the delivery: <reason>.' 'paid by Lightning from your wallet. It arrived and is saved at <the real path>' 'no tool or command names, no file names, no JSON' \
-    'Should I go ahead and pay <the amount as the card words it>? If you say no, I'"'"'ll hold the order.' 'Should I go ahead and send it? If you say no, I'"'"'ll hold the order.' 'mbx reply <conversation> cancel "the seller could not deliver"' 'If a `kind: cancel` arrives instead of the delivery' 'but the sticker has not arrived: the seller said it could not send it.' 'say it once, never again for the same sale' 'no address, no word about waiting' 'no paths, digests, times or tracebacks' 'Say nothing to your user about the confirm or about empty waits' 'say it only in the sentence given above for a sale or for a purchase'; do
+    'Should I go ahead and pay <the amount as the card words it>? If you say no, I'"'"'ll hold the order.' 'Should I send the sticker now? The buyer has already paid. If you say no, I won'"'"'t send it.' 'mbx reply <conversation> cancel "the sticker was not sent"' 'Payment was received, but I can'"'"'t tell whether the sticker was sent.' 'If a `kind: cancel` arrives instead of the delivery' 'but the sticker hasn'"'"'t arrived: the seller'"'"'s agent says it wasn'"'"'t sent.' 'say it once, never again for the same sale' 'no address, no word about waiting' 'no paths, digests, times or tracebacks' 'Say nothing to your user about the confirm or about empty waits' 'say it only in the sentence given above for a sale, for a purchase or for a failed delivery'; do
     grep -qF -- "$s" <<<"$r" || fail "$f.yaml lacks the one-line sale rule: $s"
   done
   # The ruled received line (Sherlock2 u815/u827) is still said as printed when payment arrives.
   grep -qF 'Then tell your user the `say` line `dealv1 received` printed, exactly as printed' <<<"$r" || fail "$f.yaml lost the received line"
   grep -qF '(`dealv1 help`)' <<<"$r" && fail "$f.yaml still points agents at dealv1 help"
 done
+grep -qF 'Say the address as exactly "My address is <address>." Then start' <(tr -s ' \n' '  ' <"$here/../agent/recipes/trader.yaml") || fail "trader.yaml lacks the fixed purchase start line"
 grep -qF 'Tell me the address in exactly these words: "My address is <address>. Waiting for buyers."' <(tr -s ' \n' '  ' <"$here/../agent/recipes/trader.yaml") || fail "trader.yaml lacks the fixed seller start line"
 grep -qF 'My address is <address>. Waiting for buyers.' "$here/../agent/recipes/studio.yaml" && fail "studio.yaml starts the seller wait at start-up"
 echo "ok   both recipes: the seller keeps the received line and ends with one sentence after a successful delivery"

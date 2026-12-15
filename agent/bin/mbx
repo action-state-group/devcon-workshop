@@ -28,6 +28,8 @@ the sticker arrived; the seller delivers it in a new request that names the purc
                                                seller: send the item to that conversation's buyer
   mbx confirm <conversation> <text>            buyer: confirm (names your latest accept for you)
   mbx wait [seconds]                           the next message, parsed (default 240 s; exit 3 on timeout)
+
+Exit codes: 2 a bad command or argument, 3 nothing came in time (`wait`), 4 the mailbox gave no answer (a message may or may not have been sent), 1 any other refusal.
 """
 import base64, fcntl, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 
@@ -148,6 +150,11 @@ def call(method, url, body=None, auth=True, missing_ok=False):
             return {}
         detail = e.read()[:300].decode("utf-8", "replace")
         die(f"{method} {urllib.parse.urlsplit(url).path}: HTTP {e.code} {SAFE.sub('', detail)}")
+    except (urllib.error.URLError, OSError) as e:
+        # No answer (the 30 s timeout, a dropped connection): a POST may have gone through anyway, so exit 4 says
+        # "outcome unknown", which the recipe's seller must not report as "not sent".
+        die(f"{method} {urllib.parse.urlsplit(url).path}: no answer from the mailbox ({SAFE.sub('', str(getattr(e, 'reason', e)))[:80]}); "
+            "it may or may not have gone through", 4)
 
 
 def address(a):

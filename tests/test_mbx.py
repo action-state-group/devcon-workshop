@@ -254,6 +254,17 @@ class Mbx(unittest.TestCase):
         self.assertEqual(r.exception.code, 2)
         self.assertEqual(err.getvalue().strip(), "mbx: cannot read sticker.png: No such file or directory")
 
+    def test_no_answer_from_the_mailbox_is_one_plain_line_with_exit_4(self):
+        # A fresh copy: other tests replace mbx.call. Nothing listens on port 1, so the connection is refused.
+        fresh = importlib.util.module_from_spec(spec)
+        loader.exec_module(fresh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as r:
+            fresh.call("POST", "http://127.0.0.1:1/api/v1/messages", {"x": 1}, auth=False)
+        self.assertEqual(r.exception.code, 4)
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        self.assertIn("may or may not have gone through", err.getvalue())
+
     def test_wait_stays_under_the_tool_timeout(self):
         # trader.yaml gives the developer extension 300 s per call; a longer wait is killed mid-call.
         import re

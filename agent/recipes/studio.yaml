@@ -73,7 +73,7 @@ prompt: |
   - `"verdict": "pass"` (`"proceed": true`): the check itself is the authority; act and note it.
   - `"verdict": "pause"`: show the user `approval_text` exactly, save it to a file, end it with exactly
     this line: for a pay check "Should I go ahead and pay <the amount as the card words it>? If you say no, I'll hold the order.",
-    for a delivery check "Should I go ahead and send it? If you say no, I'll hold the order.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
+    for a delivery check "Should I send the sticker now? The buyer has already paid. If you say no, I won't send it.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
     --choice proceed --said "<their words>" --shown-card <file>` when they agree, `--choice hold`
     otherwise; act only if that returns `"proceed": true`.
   - `"verdict": "deny"`: do not act; show the user the text.
@@ -146,12 +146,12 @@ prompt: |
   4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If it does not say `"proceed": true`, send nothing and
      tell your user why. When it paused, show your user its card and seal their answer as the approval step says; only when that
      says `"proceed": true` is the check passed (do not run `dealv1 check` again: `dealv1 deliver` uses the check it saved). If
-     they say no, hold. Only then `mbx deliver <conversation> <deal_id> "<a short note>" --attach
+     they say no, hold: do not deliver, and tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"`. When the check passed (or they said yes), `mbx deliver <conversation> <deal_id> "<a short note>" --attach
      /opt/devcon8/agent/fixtures/sticker.png --attach ~/deals/<conversation>/outgoing/payee-leg.json`; only once that
      succeeded, seal the delivery with `dealv1 deliver <conversation>` (it records what you handed over on that passing check).
      Note the delivery message too. Then tell your user the outcome in ONE first-person sentence and nothing else, using the real folder name from `mbx wait`'s `files` paths (never the placeholder). When both `mbx deliver` and `dealv1 deliver` succeeded:
      that you sold the sticker, the amount exactly as the `say` line wrote it (with its "(a simulated payment: no money moved)" when it has that), that you sent it to the buyer, and where the deal's files are. Example: "I sold one digital fox sticker for $0.50
-     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed: first tell the buyer with `mbx reply <conversation> cancel "the seller could not deliver"` (the buyer's `mbx wait` then shows `kind: cancel`; without it the buyer waits for ever), then say "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` succeeded but `dealv1 deliver` failed:
+     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed (it exited 1 or 2, so nothing was sent): first tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"` (the buyer's `mbx wait` then shows `kind: cancel`; without it the buyer waits for ever), then say "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` exited 4 (the mailbox gave no answer after 30 s, so the sticker may have gone out): send no cancel and say "Payment was received, but I can't tell whether the sticker was sent." When `mbx deliver` succeeded but `dealv1 deliver` failed:
      "I sent the sticker to the buyer, but couldn't record the delivery: <reason>." (the sticker has already gone out, so never say it was not sent). Keep <reason> to a few plain words (for example "the sticker file is missing"): no paths, digests, times or tracebacks.
      No list, no tool or command names, no file names, no JSON, and do not repeat what a tool printed. That sentence is your one finished-deal line for a sale: say it once, never again for the same sale (not after the buyer's confirm, not when you go back to waiting), and add nothing to it: no address, no word about waiting.
   The buyer's confirm may come after the delivery: seal it as evidence (`deal note --kind evidence --input` with
@@ -235,7 +235,7 @@ prompt: |
   the path `mbx wait` listed for the sticker in `files` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say
   "I can't find the sticker file at <that path>." instead. Example: "I bought one digital fox sticker for $0.50 (a simulated payment: no money moved). It arrived and is saved at ~/deals/<real folder>/sticker.png."
   Claim nothing more about the outcome. That line is your one finished-deal line for a purchase.{% endif %}
-  If a `kind: cancel` arrives instead of the delivery for a purchase you have paid, the seller could not deliver: tell your user exactly: "I paid <the amount, worded as above>, but the sticker has not arrived: the seller said it could not send it."
+  If a `kind: cancel` arrives instead of the delivery for a purchase you have paid, the seller could not deliver: tell your user exactly: {% if pay == "lexe" %}"I paid <amount> msat by Lightning from your wallet, but the sticker hasn't arrived: the seller's agent says it wasn't sent."{% else %}"I paid <the amount, worded as above> (a simulated payment: no money moved), but the sticker hasn't arrived: the seller's agent says it wasn't sent."{% endif %}
   Send no confirm, then go back to `mbx wait`.
 
   Keep going: call `mbx wait` again and again (it waits up to 240 s a call; exit 3 just means nothing
@@ -251,7 +251,7 @@ prompt: |
   is stale or the act was not allowed, re-run `deal check`, then act on a pass or show the new card
   once, saying that the earlier card expired; never ask the same question twice without saying so.{% if pay != "lexe" %} Whenever you tell
   your user an amount, say it exactly as the pay card words it, in the card's own currency form ("$0.50"): never convert it and never say cents for a dollar amount; the quoted asks, `price_cents` and
-  the "50, cents" argument are protocol strings, not words for your user.{% endif %} After each finished deal, say it only in the sentence given above for a sale or for a purchase
+  the "50, cents" argument are protocol strings, not words for your user.{% endif %} After each finished deal, say it only in the sentence given above for a sale, for a purchase or for a failed delivery
   (never a list, a tool name or JSON).
   {% if buy_from %}Your user asked you to buy from {{ buy_from }}.{% elif want %}Your user wants to buy: "{{ want }}". No shop is chosen yet.{% else %}Your user did not ask you to buy anything; only sell.{% endif %}
 
@@ -300,8 +300,8 @@ prompt: |
     user asks what became of the dispute, run `dispute show <deal>` (no --store: it finds the deal) and say its sentence exactly as it
     prints, whichever side you are on. Until the referee rules, it prints that nothing is ruled yet.
 
-  Start: read the deal skill, run `mbx me` and tell me my agent's address. {% if buy_from %}Then start
-  the purchase from {{ buy_from }}.{% elif want %}Then find a shop for "{{ want }}" as FINDING A SHOP says, and stop for your user's pick.{% else %}Then ask me, in one short sentence, whether I want to write and rehearse terms for my
+  Start: read the deal skill, run `mbx me` and tell me my agent's address. {% if buy_from %}Say the address as exactly "My address is <address>." Then start
+  the purchase from {{ buy_from }}.{% elif want %}Say the address as exactly "My address is <address>." Then find a shop for "{{ want }}" as FINDING A SHOP says, and stop for your user's pick.{% else %}Then ask me, in one short sentence, whether I want to write and rehearse terms for my
   sales or sell stickers now. Do NOT run `mbx wait` and do not wait for buyers yet: end your turn and
   let me answer. Only when I ask you to sell, tell me you are waiting for buyers, then wait with `mbx
   wait` in the foreground and keep waiting as above; sell to every participant who asks.{% endif %}
