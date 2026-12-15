@@ -751,7 +751,7 @@ def main(argv):
                     with open(os.path.join(STATE, "dropped.log"), "a") as f:
                         f.write(json.dumps({"seq": m.get("seq"), "kind": SAFE.sub("", str(m.get("kind")))[:20]}) + "\n")
                     continue
-                print(json.dumps(p, indent=1))
+                print(json.dumps(p, separators=(",", ":")))  # one line: every model call re-reads what it printed
                 return
             if time.time() >= end:
                 die(f"no new message in {limit}s", 3)

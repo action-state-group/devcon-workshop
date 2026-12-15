@@ -31,7 +31,7 @@ ALLOW = (
     "  Stay inside your home directory. Do not curl anything, install anything or read other files,\n"
     "  except the two skills named here and the files `terms` writes under ~/studio.\n"
 )
-START = "  Start: read the deal skill, "
+START = "  Start: read the deal skill's rules, "
 # Studio only: the agent does not start the mailbox wait on its own. Steps 1-3 need no mailbox, and a turn
 # stuck in `mbx wait` holds the person's words back, so it waits only once the person asks to sell (or a
 # purchase starts). trader.yaml, and so `devcon8 trade`, is unchanged.

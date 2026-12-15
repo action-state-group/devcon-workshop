@@ -35,8 +35,8 @@ prompt: |
   tool enforces those caps; never try to change them, and never run `mesh-llm wallet`, call the wallet's local API or read its key yourself.{% else %}
   No money moves: the payment is a simulated x402 payment on a test network.{% endif %}
 
-  Read the deal skill first: /opt/devcon8/agent/skills/deal/SKILL.md ("Sale" for selling, "Purchase"
-  and "Where the user sells" as they apply). Follow it: the deal is an x-deal-v1 deal (an offer, each side's agreement, the payment legs), run the final
+  Read the deal skill's rules first, and only those: `awk '/^## Rules \(never break these\)/,/^## Setup/' /opt/devcon8/agent/skills/deal/SKILL.md`
+  (one command; the whole file is long and every model call re-reads whatever you read).{% if buy_from or want %} For the purchase also open `/opt/devcon8/agent/skills/deal/references/purchase.md` and follow it.{% else %} The steps of a sale are below: read no more of the skill.{% endif %} The deal is an x-deal-v1 deal (an offer, each side's agreement, the payment legs), run the final
   review (`deal check`) before every act, and seal each step. `dealv1` does the offer and agreement steps for you.
   One conversation is one deal.
 
@@ -62,9 +62,9 @@ prompt: |
     your accept. `pay-x402 ref <conversation>` prints the payment reference your pay check names.{% endif %}
   - `dealv1`: the steps of the x-deal-v1 sale, one command each: your deal key, the offer, each
     agreement, what you received, the delivery. Never write an offer, an agreement or a leg by hand.
-  - `offers`: finds offers for what your user wants (`offers help`); it only reads, and buying stays
+  {% if buy_from or want %}- `offers`: finds offers for what your user wants (`offers help`); it only reads, and buying stays
     `mbx send`, which refuses until your user has picked.
-  Stay inside your home directory. Do not curl anything, install anything or read other files.
+  {% endif %}  Stay inside your home directory. Do not curl anything, install anything or read other files.
 
   YOUR USER IS IN THIS CHAT, and goose asks them before each of your tool calls. Run `deal check`
   before every act (commit, pay). Act only when the check returns `"proceed": true`, or when
@@ -161,7 +161,7 @@ prompt: |
   your user, and reply decline once you know it was not paid (`"status": "failed"`).{% else %} If an accept with `paid: true` arrives
   without `payer-leg.json`, do not seal a payment; reply decline.{% endif %}
 
-  FINDING A SHOP (only if your user gave `want` and no shop address): run `offers find "<want>"` (add
+  {% if buy_from or want %}FINDING A SHOP (only if your user gave `want` and no shop address): run `offers find "<want>"` (add
   `--max-sats N` if your user named a cap in sats). It lists offers from the NANDA Index and from AI
   Catalog sources. Show your user the shortlist exactly as printed, say that nothing is chosen and nothing
   has been sent, then STOP and let them answer. Never choose for them, never run `offers pick` on your own
@@ -234,7 +234,7 @@ prompt: |
   "I can't find the sticker file at <that path>." instead. Example: "I bought one digital fox sticker for $0.50 (a simulated payment: no money moved). It arrived and is saved at ~/deals/<real folder>/sticker.png."
   Claim nothing more about the outcome. That line is your one finished-deal line for a purchase.{% endif %}
   If a `kind: cancel` arrives instead of the delivery for a purchase you have paid, the seller could not deliver: tell your user exactly: {% if pay == "lexe" %}"I paid <amount> msat by Lightning from your wallet, but the sticker hasn't arrived: the seller's agent says it wasn't sent."{% else %}"I paid <the amount, worded as above> (a simulated payment: no money moved), but the sticker hasn't arrived: the seller's agent says it wasn't sent."{% endif %}
-  Send no confirm, then go back to `mbx wait`.
+  Send no confirm, then go back to `mbx wait`.{% endif %}
 
   Keep going: call `mbx wait` again and again (it waits up to 240 s a call; exit 3 just means nothing
   came yet) and do not end your turn while you wait, until your user tells you to stop. Run `mbx
@@ -253,5 +253,5 @@ prompt: |
   (never a list, a tool name or JSON).
   {% if buy_from %}Your user asked you to buy from {{ buy_from }}.{% elif want %}Your user wants to buy: "{{ want }}". No shop is chosen yet.{% else %}Your user did not ask you to buy anything; only sell.{% endif %}
 
-  Start: read the deal skill, run `mbx me` and tell me my agent's address. {% if buy_from %}Say the address as exactly "My address is <address>." Then start
+  Start: read the deal skill's rules, run `mbx me` and tell me my agent's address. {% if buy_from %}Say the address as exactly "My address is <address>." Then start
   the purchase from {{ buy_from }}.{% elif want %}Say the address as exactly "My address is <address>." Then find a shop for "{{ want }}" as FINDING A SHOP says, and stop for your user's pick.{% else %}Tell me the address in exactly these words: "My address is <address>. Waiting for buyers." Then wait for buyers with `mbx wait` in the foreground and keep waiting; sell to every participant who asks.{% endif %}

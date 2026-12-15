@@ -50,6 +50,15 @@ has "$buyer" 'rail: lightning' || fail "lexe buyer prompt lacks the Lightning pa
 sim_buyer=$(render simulated shop@agentboxnanda.org)
 for s in '--rail simulated' '"recourse": {"rail": "simulated"'; do has "$sim_buyer" "$s" || fail "simulated buyer prompt lacks: $s"; done
 for s in '--rail x402' '"rail": "x402"'; do has "$sim_buyer" "$s" && fail "simulated buyer prompt still names x402 as the rail: $s"; done
+# A seller's turn re-reads its prompt and everything it read on every model call (devcon-workshop#147): a seller-only run reads only the deal
+# skill's rules, carries no buyer text, and stays under a size ceiling; a buyer run keeps the purchase steps.
+for who in "$sim" "$lexe"; do
+  has "$who" "awk '/^## Rules" || fail "a seller prompt does not read only the deal skill's rules"
+  has "$who" 'read no more of the skill' || fail "a seller prompt lets the agent read the whole deal skill"
+  for s in 'AS THE BUYER' 'FINDING A SHOP' '`offers`: finds offers'; do has "$who" "$s" && fail "a seller-only prompt carries buyer text: $s"; done
+  [ "${#who}" -le 19000 ] || fail "a seller prompt is ${#who} characters, over the 19000 ceiling (every model call re-reads it)"
+done
+for s in 'AS THE BUYER' 'references/purchase.md'; do has "$sim_buyer" "$s" || fail "a buyer prompt lacks: $s"; done
 # The refusal sentence reaches the buyer in every pay mode (it once sat inside the simulated branch, so --pay lexe never got it).
 for who in "$buyer" "$sim_buyer"; do
   has "$who" 'I declined the offer: <reason>. Nothing was paid.' || fail "a buyer prompt lacks the refusal sentence"
