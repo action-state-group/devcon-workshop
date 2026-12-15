@@ -30,7 +30,7 @@ for line in open(files[-1]):
     if not isinstance(msg, dict) or m.get("isSidechain"):
         continue
     body = msg.get("content")
-    if m.get("type") == "user":
+    if m.get("type") == "user" and not m.get("isMeta"):  # Claude Code's own bookkeeping lines are not a new turn
         blocks = body if isinstance(body, list) else [{"type": "text", "text": str(body)}]
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             turns.append([])
