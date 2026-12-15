@@ -649,6 +649,8 @@ def main(argv):
         constraints.update(delivery_for=conv, deal_id=deal_id)
         r = call("POST", BASE + "/api/v1/messages", {"to": to, "requestType": "general", "text": text[:500],
                                                      "constraints": constraints, "idempotencyKey": f"deliver-{conv}-{deal_id}"})
+        if not sent_id(r):
+            die("the mailbox's answer named no message id; the sticker may or may not have been sent", 4)
         print(json.dumps({"sent": "delivery", "conversation": conv, "message_id": sent_id(r), "files": [f["name"] for f in files]}))
     elif cmd == "wait":
         limit = int(argv[2]) if len(argv) > 2 else 240

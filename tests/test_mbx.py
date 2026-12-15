@@ -294,6 +294,20 @@ class Mbx(unittest.TestCase):
         finally:
             srv.shutdown()
 
+    def test_a_delivery_answer_without_a_message_id_is_exit_4_not_success(self):
+        fresh = importlib.util.module_from_spec(spec)
+        loader.exec_module(fresh)
+        fresh.STATE = os.path.join(self.tmp.name, "fresh-state")
+        os.makedirs(fresh.STATE)
+        json.dump({"conv_1": "urn:air:host39.org:personal:buyer@agentboxnanda.org"}, open(os.path.join(fresh.STATE, "peers.json"), "w"))
+        fresh.call = lambda *a, **k: {}  # an empty 200 body
+        png = os.path.join(self.tmp.name, "sticker.png"); open(png, "wb").write(PNG)
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as r:
+            fresh.main(["mbx", "deliver", "conv_1", "deal-1", "Your fox sticker.", "--attach", png])
+        self.assertEqual(r.exception.code, 4)
+        self.assertEqual(out.getvalue(), "")
+
     def test_wait_stays_under_the_tool_timeout(self):
         # trader.yaml gives the developer extension 300 s per call; a longer wait is killed mid-call.
         import re
