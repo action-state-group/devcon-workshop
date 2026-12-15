@@ -174,7 +174,7 @@ prompt: |
   `"card_check": true`, the offer announces a History card and the payment tools refuse until you have run `card open <the
   seller's history-staple.json>` on the card its latest proposal carries and it says VERIFIED (show your user all of what it prints); if `card` is not a command
   here, tell your user this offer cannot be bought here, run `offers clear` and buy nothing. `mbx wait` shows an
-  `offer_check` for the picked shop only when it has something for you: `mismatch` names what differs from the picked offer, and you decline, pay nothing and tell your user exactly: "I can't confirm that the seller's proposal matches the offer you picked (<price, payment method, item or History card, whichever differs>), so I declined and paid nothing." (if `same_as_first_proposal` is also `false`, say only the sentence for it) (`pay-x402` and `lightning pay` refuse to pay then, whatever you were told). Say nothing about a check that passes. `cap_msat` and a published
+  `offer_check` for the picked shop only when it has something for you: `mismatch` names what differs from the picked offer (for `digests`, use the "I declined the offer" sentence below), and you decline, pay nothing and tell your user exactly: "I can't confirm that the seller's proposal matches the offer you picked (<price, payment method, item or History card, whichever differs>), so I declined and paid nothing." (if `same_as_first_proposal` is also `false`, say only the sentence for it) (`pay-x402` and `lightning pay` refuse to pay then, whatever you were told). Say nothing about a check that passes. `cap_msat` and a published
   BTC price are in msat and apply only to a proposal paid in Bitcoin (Lightning); a price the pick published in
   another currency cannot be compared with one in BTC, so tell your user instead of guessing. Otherwise
   decline and tell your user. If they pick
@@ -193,7 +193,7 @@ prompt: |
   NOT VERIFIED, quote every line. If it also says payment is refused, decline, tell your user why in one
   line that quotes `Payment is refused for this card.`, and offer to stop or pick another offer.
   Otherwise ask whether to go on with this purchase and END YOUR TURN: your user's answer comes next. On their yes run `card go <conversation> --said "<their words>"`; on their no, decline. Then
-  check it without remarking on it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`dealv1 agree-buyer` below refuses a price over your limit, and the payment commands refuse a proposal without its content_digest: if one refuses, decline.{% endif %} When you decline at this step (a price or digest the tools refused, a rail you cannot pay, or `dealv1 agree-buyer` refusing), tell your user exactly: "I declined the offer: <reason>. Nothing was paid." (a few plain words for <reason>, such as "it costs more than your limit" or "it doesn't say exactly which sticker I'd get"; once a pay command has run, use the lines below instead).{% if pay == "lexe" %} It must show `rail: lightning` (the
+  check it without remarking on it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`dealv1 agree-buyer` below refuses a price over your limit and a proposal without its digests: if it refuses, decline.{% endif %}{% if pay == "lexe" %} It must show `rail: lightning` (the
   shop's invoice was saved); if it does not, the shop sells only the simulated way: decline, and tell
   your user.{% else %} If it shows `rail: lightning`, the shop wants a real Lightning payment, which
   this run does not make: decline, and tell your user (they can run `devcon8 trade --pay lexe`).{% endif %} Then agree to the offer: `dealv1 agree-buyer <conversation>
@@ -202,7 +202,7 @@ prompt: |
   offer_digest>`, where PRICE is the proposal's {% if pay == "lexe" %}`price_msat`{% else %}`price_cents`{% endif %}. It checks that the offer file is exactly
   the sale you asked for (addressed to your key, the item, PRICE, the currency, no referee), seals your admission decision and your
   intent (your user's words, not the start-up prompt's) and your agreement, and writes
-  `~/deals/<conversation>/outgoing/buyer-agreement.json`. If it refuses, decline (with the sentence above). Otherwise
+  `~/deals/<conversation>/outgoing/buyer-agreement.json`. If it refuses, if `mismatch` lists `digests`, or if you decline for any other reason before a pay command has run, and this recipe gives no other sentence for it, tell your user exactly: "I declined the offer: <reason>. Nothing was paid." Keep <reason> to a few plain words, such as "it costs more than your limit" or, for `digests`, "it doesn't say exactly what I'd get or at what price". Otherwise
   send your accept with `{"proposalId": <the proposal's id>, "deal_id": ..., "paid": false}` attaching that file. Note the request
   you sent and the proposal you received (`deal note --kind message`).
   The seller agrees and sends a NEW proposal carrying `seller-agreement.json`: keep it with `dealv1 keep

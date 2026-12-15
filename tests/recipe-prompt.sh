@@ -50,6 +50,11 @@ has "$buyer" 'rail: lightning' || fail "lexe buyer prompt lacks the Lightning pa
 sim_buyer=$(render simulated shop@agentboxnanda.org)
 for s in '--rail simulated' '"recourse": {"rail": "simulated"'; do has "$sim_buyer" "$s" || fail "simulated buyer prompt lacks: $s"; done
 for s in '--rail x402' '"rail": "x402"'; do has "$sim_buyer" "$s" && fail "simulated buyer prompt still names x402 as the rail: $s"; done
+# The refusal sentence reaches the buyer in every pay mode (it once sat inside the simulated branch, so --pay lexe never got it).
+for who in "$buyer" "$sim_buyer"; do
+  has "$who" 'I declined the offer: <reason>. Nothing was paid.' || fail "a buyer prompt lacks the refusal sentence"
+  has "$who" 'if `mismatch` lists `digests`' || fail "a buyer prompt does not cover a missing digest"
+done
 # The amount is said as the pay card words it (devcon-workshop#141): dollars from the pay-x402 output, never cents,
 # and a purchase ends with one summary line before the wait. The lexe buyer keeps msat and has none of it.
 for s in 'in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402` printed it for this purchase' 'the amount you paid, never the 50-cent ceiling' 'with the words "(a simulated payment: no money moved)" after it' 'saved at ~/deals/<real folder>/sticker.png."' 'never print `<conversation>`' 'That line is your one finished-deal line for a purchase' 'say it exactly as the pay card words it, in the card'"'"'s own currency form ("$0.50"): never convert it and never say cents for a dollar amount'; do
