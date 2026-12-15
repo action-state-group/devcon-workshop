@@ -740,6 +740,8 @@ def main(argv):
             if time.time() >= end:
                 die(f"no new message in {limit}s", 3)
             time.sleep(3)
+    elif cmd == "send":
+        die("usage: mbx send <address> <text> '{\"deal_key\": \"<your dealv1 key>\"}' (the key is required)", 2)
     else:
         print(__doc__.strip())
         sys.exit(0 if cmd in ("help", "-h", "--help") else 2)

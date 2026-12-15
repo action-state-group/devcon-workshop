@@ -22,7 +22,10 @@ KEY=$(printf 'ab%.0s' $(seq 32))
 if as buyer send shop@agentboxnanda.org "One fox sticker, please." '{"deal_key":"nope"}' 2>/dev/null; then fail "mbx send took a bad deal key"; fi
 if as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\",\"x\":1}" 2>/dev/null; then fail "mbx send took an extra constraint"; fi
 for bad in "" '{}' "{\"deal_key\":\"$KEY\n\"}" "{\"deal_key\":\"$(tr a-f A-F <<<"$KEY")\"}"; do
-  if [ -z "$bad" ]; then ! as buyer send shop@agentboxnanda.org "One fox sticker, please." 2>/dev/null || fail "mbx send took no deal key"
+  if [ -z "$bad" ]; then
+    set +e; err=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." 2>&1 >/dev/null); rc=$?; set -e
+    [ "$rc" = 2 ] || fail "mbx send without a key exited $rc, not 2"
+    [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ] && grep -q "^mbx: usage: mbx send" <<<"$err" || fail "mbx send without a key is not one plain line: $err"
   else ! as buyer send shop@agentboxnanda.org "One fox sticker, please." "$bad" 2>/dev/null || fail "mbx send took a bad key: $bad"; fi
 done
 conv=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\"}" | jq -r .conversation)
