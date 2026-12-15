@@ -12,6 +12,8 @@ ok "PyYAML, rfc8785 and jsonschema in the layer venv"
 [ "$(type -P terms)" = "$D/agent/bin/terms" ] || fail "terms is not on PATH"
 [ -r "$D/agent/skills/terms-pack-author/SKILL.md" ] || fail "terms-pack-author SKILL.md missing or unreadable by $(id -un)"
 [ -r "$D/agent/skills/deal/SKILL.md" ] || fail "the base image's deal skill is gone"
+# The layer's entrypoint installs the `capsulectl settlement` plugin (demos/s02); the base's does not.
+if [ ! -x "$D/bin/capsulectl-settlement" ] || ! grep -q capsulectl-settlement "$D/bin/devcon8-entry"; then fail "the settlement plugin or its install in devcon8-entry is missing"; fi
 if [ ! -r "$D/agent/recipes/studio.yaml" ] || [ ! -r "$D/agent/recipes/trader.yaml" ]; then fail "a recipe is missing"; fi
 ok "terms on PATH, both skills and both recipes readable"
 # The system Python stays untouched (no pip into an externally managed Python).

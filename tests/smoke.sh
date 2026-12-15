@@ -56,7 +56,7 @@ ok "goose $(goose --version | head -1), claude, codex, both ACP adapters, capsul
 
 # The plugins' presentation assets are shipped, and the entrypoint copied them beside the plugin binaries
 # (what `presentation build` resolves them from), so it carries their modules.
-for f in capsulectl-deal.d/deal-view.js standard-history-module/standard_history_card.js; do
+for f in capsulectl-deal.d/receipt_unilateral.js capsulectl-deal.d/receipt_seller.js standard-history-module/standard_history_card.js; do
   [ -f "$D/plugin-assets/$f" ] || fail "plugin presentation asset $f missing from the image"
   [ -f ~/.local/lib/capsulectl/plugins/"$f" ] || fail "plugin presentation asset $f not copied beside the plugins"
 done

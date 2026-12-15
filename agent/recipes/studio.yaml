@@ -141,6 +141,7 @@ prompt: |
      <payment_hash>`; only if it says `"received": true`, seal what you received: `dealv1 received <conversation>
      ~/deals/<conversation>/payer-leg.json <credited_msat> <fee_msat> ln.payment_hash <payment_hash>`.{% else %}Seal what you received: `dealv1 received <conversation>
      ~/deals/<conversation>/payer-leg.json 50 0 x402.transaction "$(pay-x402 ref <conversation>)" eip155:84532`.{% endif %}
+     Then tell your user the `say` line `dealv1 received` printed, exactly as printed.
   4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If it does not say `"proceed": true`, send nothing and
      tell your user why. When it paused, show your user its card and seal their answer as the approval step says; only when that
      says `"proceed": true` is the check passed (do not run `dealv1 check` again: `dealv1 deliver` uses the check it saved). If
@@ -192,7 +193,7 @@ prompt: |
   your user.{% else %} If it shows `rail: lightning`, the shop wants a real Lightning payment, which
   this run does not make: decline, and tell your user (they can run `devcon8 trade --pay lexe`).{% endif %} Then agree to the offer: `dealv1 agree-buyer <conversation>
   ~/deals/<conversation>/offer.sent.json PRICE {% if pay == "lexe" %}BTC{% else %}USD{% endif %} --verbatim "<the quoted sentence above that begins "Buy me one digital fox
-  sticker", with the shop address filled in, word for word>" --shop {{ shop }} --rail {% if pay == "lexe" %}lightning{% else %}x402{% endif %} --max {% if pay == "lexe" %}MAX{% else %}50{% endif %} --digest <the proposal's
+  sticker", with the shop address filled in, word for word>" --shop {{ shop }} --rail {% if pay == "lexe" %}lightning{% else %}simulated{% endif %} --max {% if pay == "lexe" %}MAX{% else %}50{% endif %} --digest <the proposal's
   offer_digest>`, where PRICE is the proposal's {% if pay == "lexe" %}`price_msat`{% else %}`price_cents`{% endif %}. It checks that the offer file is exactly
   the sale you asked for (addressed to your key, the item, PRICE, the currency, no referee), seals your admission decision and your
   intent (your user's words, not the start-up prompt's) and your agreement, and writes
@@ -205,7 +206,7 @@ prompt: |
   PRICE, or decline (the payment pays the invoice's `invoice_msat`, below){% else %}, the payment and the leg all use it{% endif %}. The final review
   for `pay` is the exact offer, with the shop as payee: `deal check` with {"action": "pay",
   "amount_minor": PRICE, "authorized_max_minor": PRICE, "terms": <the proposal's terms>, "who":
-  {"relay_address": "{{ shop }}", "payee": "{{ shop }}"}, "recourse": {"rail": "{% if pay == "lexe" %}lightning{% else %}x402{% endif %}",
+  {"relay_address": "{{ shop }}", "payee": "{{ shop }}"}, "recourse": {"rail": "{% if pay == "lexe" %}lightning{% else %}simulated{% endif %}",
   "refundable": false}, "payment_ref": "<{% if pay == "lexe" %}the invoice's `payment_hash` from `lightning inspect <conversation>`{% else %}`pay-x402 ref <conversation>`{% endif %}>"}.{% if pay == "lexe" %} A Lightning payment cannot be pulled back, so this check pauses: show your
   user the card and, with it, the line "Paid in Lightning: <invoice_msat> msat from your own wallet
   to node <pays_node>" (from `lightning inspect <conversation>`, run before the check), and act only on

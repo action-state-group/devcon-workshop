@@ -46,6 +46,10 @@ done
 has "$buyer" 'Then start the purchase from shop@agentboxnanda.org' || fail "buyer prompt lacks its start line"
 has "$buyer" 'Your user asked you to buy from shop@agentboxnanda.org' || fail "buyer prompt lacks the shop address"
 has "$buyer" 'rail: lightning' || fail "lexe buyer prompt lacks the Lightning pay check"
+# The simulated buyer seals the rail `simulated` (the card then says no money moves), never a real rail.
+sim_buyer=$(render simulated shop@agentboxnanda.org)
+for s in '--rail simulated' '"recourse": {"rail": "simulated"'; do has "$sim_buyer" "$s" || fail "simulated buyer prompt lacks: $s"; done
+for s in '--rail x402' '"rail": "x402"'; do has "$sim_buyer" "$s" && fail "simulated buyer prompt still names x402 as the rail: $s"; done
 for s in 'Then start the purchase from' 'Your user asked you to buy from'; do
   has "$lexe" "$s" && fail "seller prompt has the buyer text: $s"
 done

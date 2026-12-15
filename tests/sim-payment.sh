@@ -35,12 +35,18 @@ refused() { # who args...: the command must fail because the offer is not the on
   local err; if err=$(as "$@" 2>&1 >/dev/null); then return 1; fi
   grep -q "is not the one asked for" <<<"$err"
 }
-refused buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 40 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail x402 || fail "the buyer agreed to an offer at another price"
+refused buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 40 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated || fail "the buyer agreed to an offer at another price"
 refused buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 BTC --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail lightning || fail "the buyer agreed to an offer in another currency"
-refused seller dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail x402 || fail "an offer addressed to the buyer was taken by another key"
+# The currency fixes the rail: neither cross pairing is agreed.
+for pair in "USD lightning" "BTC simulated"; do
+  read -r cur rail <<<"$pair"
+  err=$(as buyer dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 "$cur" --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail "$rail" 2>&1 >/dev/null) && fail "the buyer agreed to a $cur offer on rail $rail"
+  grep -q "for a BTC offer" <<<"$err" || fail "$pair refused for another reason: $err"
+done
+refused seller dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated || fail "an offer addressed to the buyer was taken by another key"
 [ ! -e "$T/buyer/deals/conv-bad/deal.json" ] || fail "a refused offer left a deal behind"
 
-as buyer dealv1 agree-buyer conv-1 "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail x402 --digest "$offer" > "$T/bagree.json"
+as buyer dealv1 agree-buyer conv-1 "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated --digest "$offer" > "$T/bagree.json"
 id=$(jq -r .deal_id "$T/bagree.json"); [ "$id" = "$(jq -r .deal_id "$T/offered.json")" ] || fail "the two sides name different deals"
 as seller dealv1 agree-seller conv-1 "$T/buyer/deals/conv-1/outgoing/buyer-agreement.json" >/dev/null
 as buyer dealv1 keep conv-1 "$T/seller/deals/conv-1/outgoing/seller-agreement.json" >/dev/null
@@ -49,13 +55,15 @@ as buyer dealv1 keep conv-1 "$T/seller/deals/conv-1/outgoing/seller-agreement.js
 ref=$(as buyer pay-x402 ref conv-1)
 jq -n --arg s "$SHOP" --arg r "$ref" '{action: "pay", description: "one digital fox sticker", amount_minor: 50, authorized_max_minor: 50,
   terms: {item: "digital fox sticker", quantity: 1, price_minor: 50, currency: "USD"}, who: {relay_address: $s, payee: $s},
-  recourse: {rail: "x402", refundable: false}, payment_ref: $r}' > "$T/check-pay.json"
+  recourse: {rail: "simulated", refundable: false}, payment_ref: $r}' > "$T/check-pay.json"
 deal buyer check --deal "$id" --input "$T/check-pay.json" > "$T/pay.check.json"
 cid=$(jq -r .check_id "$T/pay.check.json")
 # The buyer's opening named the shop's address as payee, so the pay check does not say the payee changed.
 jq -e 'all(.differences[]?; .rule != "payee_or_contact_changed")' "$T/pay.check.json" >/dev/null \
   || fail "the pay check says the payee changed: $(jq -c .differences "$T/pay.check.json")"
 echo "== pay check verdict: $(jq -r .verdict "$T/pay.check.json")"
+jq -r .approval_text "$T/pay.check.json" | grep -qF "\$0.50 · a simulated payment: no money moves" || fail "the pay card does not say the payment is simulated: $(jq -r .approval_text "$T/pay.check.json")"
+jq -e 'all(.differences[]?; .rule != "recourse_changed")' "$T/pay.check.json" >/dev/null || fail "the pay check says the rail changed"
 case $(jq -r .verdict "$T/pay.check.json") in
   pass) ;;
   pause) jq -r .approval_text "$T/pay.check.json" > "$T/card.txt"
@@ -63,14 +71,19 @@ case $(jq -r .verdict "$T/pay.check.json") in
          [ "$(jq -r .proceed <<<"$r")" = true ] || fail "the approval did not proceed: $r" ;;
   *) jq . "$T/pay.check.json"; fail "pay check: $(jq -r .verdict "$T/pay.check.json")" ;;
 esac
-as buyer pay-x402 conv-1 50 "$DIGEST" "$cid" >/dev/null
+paid=$(as buyer pay-x402 conv-1 50 "$DIGEST" "$cid")
+grep -qF "Payment sent: \$0.50 (a simulated payment: no money moved)." <<<"$paid" || fail "pay-x402 does not word the amount as the pay card does: $paid"
 leg=$T/buyer/deals/conv-1/outgoing/payer-leg.json
 [ -s "$leg" ] || fail "pay-x402 wrote no payer leg"
 if as buyer pay-x402 conv-1 50 "$DIGEST" "$cid" 2>/dev/null; then fail "pay-x402 paid twice in one conversation"; fi
 if as buyer pay-x402 conv-2 050 "$DIGEST" "$cid" 2>/dev/null; then fail "pay-x402 took a leading zero"; fi
 
 # The seller keeps the leg, seals what it received, then (after the sticker is sent) the delivery.
-as seller dealv1 received conv-1 "$leg" 50 0 x402.transaction "$ref" eip155:84532 >/dev/null
+said=$(as seller dealv1 received conv-1 "$leg" 50 0 x402.transaction "$ref" eip155:84532 | jq -r .say)
+[ "$said" = "Payment received: \$0.50 (a simulated payment: no money moved)." ] || fail "the seller's received line: $said"
+for l in "$leg" "$T/seller/deals/conv-1/outgoing/payee-leg.json"; do
+  jq -e '[.. | objects | select(has("rail")) | .rail] == ["simulated"]' "$l" >/dev/null || fail "$l is not sealed as simulated"
+done
 if as seller dealv1 deliver conv-1 >/dev/null 2>&1; then fail "the delivery was sealed before any commit check"; fi
 as seller dealv1 check conv-1 >/dev/null
 as seller dealv1 deliver conv-1 >/dev/null
@@ -104,7 +117,7 @@ jq -e '.agent_input.body.terms.price_minor == 50' "$T/seller/deals/conv-1/outgoi
 # A second sale on the same stores: nothing carries over (a fresh offer, admission, check and payment reference).
 as seller dealv1 offer conv-3 "$bkey" 50 USD --verbatim "$SELLER_SAYS" > "$T/offered3.json"
 [ "$(jq -r .deal_id "$T/offered3.json")" != "$id" ] || fail "a second sale reused the first deal"
-as buyer dealv1 agree-buyer conv-3 "$T/seller/deals/conv-3/outgoing/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail x402 >/dev/null
+as buyer dealv1 agree-buyer conv-3 "$T/seller/deals/conv-3/outgoing/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated >/dev/null
 [ "$(as buyer pay-x402 ref conv-3)" != "$ref" ] || fail "two conversations share one payment reference"
 # A valid record of another deal is not kept for this conversation: conv-1's seller agreement is refused in conv-3.
 if as buyer dealv1 keep conv-3 "$T/seller/deals/conv-1/outgoing/seller-agreement.json" >/dev/null 2>&1; then fail "a record of another deal was kept for conv-3"; fi

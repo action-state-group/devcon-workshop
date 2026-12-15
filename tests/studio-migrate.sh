@@ -22,7 +22,7 @@ capsulectl --profile deal deal init --dir "$HOME/.local/share/capsule-deal" --ma
 jq -n '{type:"purchase", channel:"agentboxnanda.org.agent_box",
   intent:{verbatim:"Buy me one digital fox sticker, 50 cents at most.", asked:{item:"digital fox sticker", quantity:1}, max_total_minor:50, allowed:["pay"]},
   who:{relay_address:"shop@agentboxnanda.org", payee:"shop@agentboxnanda.org"},
-  terms:{item:"digital fox sticker", quantity:1, price_minor:50, currency:"USD"}, recourse:{rail:"x402", refundable:false}}' >/tmp/open.json
+  terms:{item:"digital fox sticker", quantity:1, price_minor:50, currency:"USD"}, recourse:{rail:"simulated", refundable:false}}' >/tmp/open.json
 capsulectl --profile deal deal open --deal-id deal-0000000000005aaa --records typed --input /tmp/open.json >/dev/null
 mkdir -p "$HOME/.devcon8/agentbox" "$HOME/.config/goose"
 echo placeholder >"$HOME/.devcon8/agentbox/key"

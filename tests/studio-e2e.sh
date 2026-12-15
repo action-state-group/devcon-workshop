@@ -80,7 +80,7 @@ buyer_key=$(HOME=$buyer_home XDG_CONFIG_HOME=$buyer_home/.config dealv1 key)
 dealv1 offer sale-live "$buyer_key" 50 USD --verbatim "Sell my fox sticker for 50 cents to any workshop participant who asks. Not under 50 cents." >/dev/null
 thread=$(jq -r .deal_id "$HOME/deals/sale-live/deal.json")
 terms_json='{"item":"fox sticker","quantity":1,"currency":"USD"}'
-jq -n --argjson t "$terms_json" '{action:"commit",amount_minor:75,terms:($t+{handover:"shipped",price_minor:75}),recourse:{rail:"x402",refundable:false}}' >"$work/commit-check.json"
+jq -n --argjson t "$terms_json" '{action:"commit",amount_minor:75,terms:($t+{handover:"shipped",price_minor:75}),recourse:{rail:"simulated",refundable:false}}' >"$work/commit-check.json"
 side check --deal "$thread" --input "$work/commit-check.json" >"$work/check.json"
 [ "$(jq -r '.rules.status' "$work/check.json")" != not_evaluated ] || fail "the pinned rules were not evaluated: $(jq -c .rules "$work/check.json")"
 jq -e '.rules.ruleset_id' "$work/check.json" >/dev/null || fail "deal check carries no rules.ruleset_id: $(jq -c .rules "$work/check.json")"

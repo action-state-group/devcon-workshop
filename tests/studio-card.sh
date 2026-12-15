@@ -121,7 +121,7 @@ if card open "$d/history-staple.json" >/dev/null 2>&1; then fail "card open acce
 ok "card open refuses wrong, missing and unannounced keys, and a changed, stale, malformed or missing staple"
 
 # A card that is not verified holds the buyer's agreement until the buyer's own answer (`card go`).
-agree() { dealv1 agree-buyer conv_1 /nonexistent 50 USD --verbatim x --shop shop@agentboxnanda.org --rail x402 2>&1 || true; }
+agree() { dealv1 agree-buyer conv_1 /nonexistent 50 USD --verbatim x --shop shop@agentboxnanda.org --rail simulated 2>&1 || true; }
 cp "$staple" "$d/"; rm -f "$d/card-state"
 echo '{"history":"claimed"}' >"$d/offer-check.json"
 card open "$d/history-staple.json" >/dev/null 2>&1 || true
