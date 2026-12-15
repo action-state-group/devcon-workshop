@@ -45,7 +45,10 @@ KEEP_NEW = (
     "  finished deal are not a reason to stop: go straight back to `mbx wait`. {% if not buy_from %}Before your\n"
     "  user asks you to sell, do not run `mbx wait` at all (see Start below). {% endif %}The one\n"
 )
-WAIT_OLD = "Then wait for buyers with `mbx wait` in the foreground and keep waiting; sell to every participant who asks.{% endif %}"
+WAIT_OLD = (
+    'Tell me the address in exactly these words: "My address is <address>. Waiting for buyers." '
+    'Then wait for buyers with `mbx wait` in the foreground and keep waiting; sell to every participant who asks.{% endif %}'
+)
 WAIT_NEW = (
     "Then ask me, in one short sentence, whether I want to write and rehearse terms for my\n"
     "  sales or sell stickers now. Do NOT run `mbx wait` and do not wait for buyers yet: end your turn and\n"

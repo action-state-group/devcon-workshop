@@ -16,10 +16,11 @@ the sticker arrived; the seller delivers it in a new request that names the purc
   mbx me                                       your mailbox address
   mbx resolve <address>                        is that agent listed in the NANDA Index?
   mbx search <words>                           find agents by what they offer (information only)
-  mbx send <address> <text> ['{"deal_key": "<64 hex>"}']
-                                               open a conversation (you are the buyer in it); the optional
-                                               constraint is your `dealv1 key`, which the seller's offer is
-                                               addressed to; after `offers find`, only to the address the user picked
+  mbx send <address> <text> '{"deal_key": "<64 hex>"}'
+                                               open a conversation (you are the buyer in it); the constraint is
+                                               your `dealv1 key`, which the seller's offer is addressed to
+                                               (required: a seller drops a request without it); after
+                                               `offers find`, only to the address the user picked
   mbx reply <conversation> <kind> <text> [constraints-json] [--attach FILE]... [--invoice]
                                                kind: proposal|accept|decline|cancel; --invoice (a
                                                proposal in a `--pay lexe` run) adds the invoice
@@ -27,9 +28,11 @@ the sticker arrived; the seller delivers it in a new request that names the purc
   mbx deliver <conversation> <deal_id> <text> --attach sticker.png
                                                seller: send the item to that conversation's buyer
   mbx confirm <conversation> <text>            buyer: confirm (names your latest accept for you)
-  mbx wait [seconds]                           the next message, parsed (default 90 s; exit 3 on timeout)
+  mbx wait [seconds]                           the next message, parsed (default 240 s; exit 3 on timeout)
+
+Exit codes: 2 a bad command or argument, 3 nothing came in time (`wait`), 4 the mailbox gave no answer (a message may or may not have been sent), 1 any other refusal.
 """
-import base64, fcntl, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
+import base64, fcntl, hashlib, http.client, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 
 BASE = os.environ.get("MBX_BASE", "https://connectors-production-9b5a.up.railway.app")
 INDEX = "https://api.nandaindex.org/api/v1"
@@ -53,7 +56,7 @@ ATTACH = {"accept": {"buyer-agreement.json", "payer-leg.json"}, "delivery": {"st
           "proposal": {"offer.sent.json", "seller-agreement.json", "history-staple.json"}}
 KINDS = {"request", "proposal", "accept", "decline", "confirm", "cancel"}
 SAFE = re.compile(r"[^A-Za-z0-9 _.,:/@+-]")
-HEX64 = re.compile(r"^[0-9a-f]{64}$")
+HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 URNISH = re.compile(r"^[A-Za-z0-9:._@/+-]{1,200}$")
 ITEM = "digital fox sticker"
 # A mainnet BOLT11 invoice with an amount (bech32 data, no free text): the only invoice a proposal may
@@ -140,14 +143,27 @@ def request(method, url, data=None, auth=True):
 def call(method, url, body=None, auth=True, missing_ok=False):
     data = json.dumps(body).encode() if body is not None else None
     req = request(method, url, data, auth)
+    path = urllib.parse.urlsplit(url).path
+    # Exit 4 means "the outcome is open": the request may have been taken. A seller reads exits 1 and 2 as "not sent",
+    # so every failure after the request left (no answer, a cut or unreadable answer, a 5xx) is 4.
+    open_end = f"{method} {path}: no usable answer from the mailbox; it may or may not have gone through"
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read() or b"{}")
+            out = json.loads(r.read() or b"{}")
+        if not isinstance(out, dict):
+            die(open_end, 4)
+        return out
     except urllib.error.HTTPError as e:
         if missing_ok and e.code == 404:
             return {}
-        detail = e.read()[:300].decode("utf-8", "replace")
-        die(f"{method} {urllib.parse.urlsplit(url).path}: HTTP {e.code} {SAFE.sub('', detail)}")
+        try:
+            detail = e.read()[:300].decode("utf-8", "replace")
+        except (OSError, http.client.HTTPException):
+            detail = ""
+        die(f"{method} {path}: HTTP {e.code} {SAFE.sub('', detail)}", 4 if e.code >= 500 else 1)
+    except (ValueError, OSError, http.client.HTTPException) as e:  # URLError, a timeout, a cut body (IncompleteRead), bad JSON
+        die(f"{method} {path}: no usable answer from the mailbox ({SAFE.sub('', str(getattr(e, 'reason', e)))[:80]}); "
+            "it may or may not have gone through", 4)
 
 
 def address(a):
@@ -398,6 +414,52 @@ def save_files(conv, kind, files, buyer=False):
     return saved, refused
 
 
+def shop_of_delivery(c, bought, sender):
+    """The shop a purchase made from this mailbox came from, when this request is that shop's delivery for it."""
+    shop = bought.get(c.get("delivery_for")) if isinstance(c.get("delivery_for"), str) else None
+    return shop if shop and reply_to(sender) in (shop, URN + shop, shop.split("@")[0]) else None
+
+
+def first_snapshot(conv):
+    """The saved first-proposal digests, or None when the file is missing or damaged."""
+    try:
+        with open(os.path.join(DEALS, conv, "first-proposal.json")) as f:
+            v = json.load(f)
+    except (OSError, ValueError):
+        return None
+    ok = (isinstance(v, dict) and set(v) == {"content_digest", "offer_digest", "price"}
+          and all(isinstance(v[k], str) and HEX64.match(v[k]) for k in ("content_digest", "offer_digest"))
+          and (v["price"] is None or (isinstance(v["price"], dict) and set(v["price"]) == {"unit", "amount"}
+                                      and v["price"]["unit"] in ("msat", "usd_cent")
+                                      and isinstance(v["price"]["amount"], int) and not isinstance(v["price"]["amount"], bool))))
+    return v if ok else None
+
+
+def first_proposal(conv, c):
+    """The first proposal's content_digest and offer_digest, kept write-once; True when this proposal says the
+    same, False when it differs, None for the first one, "incomplete" for a first one with no digest (or two prices),
+    which is nothing to compare later ones with and nothing to pay. It keeps the price and its unit too, so a later
+    proposal cannot ask for more or in another currency."""
+    mine = {k: c.get(k) for k in ("content_digest", "offer_digest")}
+    prices = [(u, c[k]) for k, u in (("price_cents", "usd_cent"), ("price_msat", "msat")) if k in c]
+    mine["price"] = {"unit": prices[0][0], "amount": prices[0][1]} if len(prices) == 1 else None
+    d = os.path.join(DEALS, conv)
+    p = os.path.join(d, "first-proposal.json")
+    if len(prices) > 1 or not all(mine.get(k) for k in ("content_digest", "offer_digest")):
+        return False if os.path.exists(p) else "incomplete"  # a later proposal that drops one is not the first one
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    tmp = p + "." + uuid.uuid4().hex
+    with open(tmp, "w") as f:
+        json.dump(mine, f)
+    try:
+        os.link(tmp, p)  # atomic and write-once: an interrupted run never leaves a half-written snapshot
+    except FileExistsError:
+        return first_snapshot(conv) == mine  # a damaged snapshot (None) vouches for nothing
+    finally:
+        os.unlink(tmp)
+    return None
+
+
 def parse(m):
     """One inbox message as the model may see it, or None to drop it."""
     kind, conv = m.get("kind"), str(m.get("conversationId", ""))
@@ -406,6 +468,8 @@ def parse(m):
         return None
     sender = str(m.get("sender", ""))
     bought = roles()
+    if kind == "request" and not (shop_of_delivery(c, bought, sender)) and not (isinstance(c.get("deal_key"), str) and FIELDS["deal_key"](c["deal_key"])):
+        return None  # a sale starts with a request that carries the buyer's deal key; anything else is noise the seller never sees
     # A seller's delivery is a request of its own that names a purchase this mailbox made, and it
     # counts only from the shop that purchase was made from: every shop sells the same sticker, so
     # its digest alone would not tell a stranger's "delivery" from the shop's.
@@ -423,6 +487,9 @@ def parse(m):
         peers = state("peers.json"); peers[conv] = sender; save_state("peers.json", peers)
     if kind == "proposal" and out["you_are"] == "buyer":
         block_payment(conv)  # until this proposal is saved and checked, the last one's pass does not count
+        same = first_proposal(conv, out["constraints"])
+        if same is True or same is False:
+            out["same_as_first_proposal"] = same  # the tool compares; the model only acts on the answer
     saved, refused = save_files(conv, kind, c.get("files", []), out["you_are"] == "buyer")
     invoice = out["constraints"].pop("invoice", None)
     if invoice is not None:
@@ -451,11 +518,31 @@ def parse(m):
             out.setdefault("dropped", []).append("invoice")
     if kind == "proposal" and out["you_are"] == "buyer" and bought.get(conv):
         chk = offer_check(bought[conv], out["constraints"], saved, conv)
+        if same is not None:
+            # The pay commands refuse any mismatch in this file, with or without an offer the user picked.
+            chk = dict(chk or {}, digests="verified" if same is True else "mismatch")  # also "incomplete": nothing to pay
         if chk:
-            # The model sees the labels; the keys and digest `card open` checks against stay in the file.
-            out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_")}
+                        # Only what needs the model: a mismatch (a changed digest has its own word, same_as_first_proposal) and the History
+            # label; the passing labels stay in the file, so there is nothing for it to read out.
+            shown = {}
+            bad = sorted(k for k, v in chk.items() if v == "mismatch" and not (k == "digests" and same is False))
+            if bad:
+                shown["mismatch"] = bad
+            if "history" in chk:
+                shown["history"] = chk["history"]
+            if shown:
+                out["offer_check"] = shown
             # `pay-x402` and `lightning pay` read this: they refuse a mismatch, a card not yet opened, and any other amount.
             save_json(os.path.join(DEALS, conv, "offer-check.json"), chk)
+    if kind == "delivery":
+        # The sticker that arrived with this very message against the digest the first proposal promised.
+        want = (first_snapshot(conv) or {}).get("content_digest")
+        got = next((x for x in saved if os.path.basename(x) == "sticker.png"), None)
+        digest = None
+        if got:
+            with open(got, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+        out["sticker_matches_proposal"] = bool(want and digest == want)
     if saved:
         out["files"] = saved
     if refused:
@@ -516,7 +603,11 @@ def attachments(kind, rest):
             p = rest[1]; name = os.path.basename(p)
             if name not in ATTACH.get(kind, set()):
                 die(f"a {kind} may carry only {sorted(ATTACH.get(kind, set()))}, not {name}", 2)
-            raw = open(p, "rb").read()
+            try:
+                with open(p, "rb") as fh:
+                    raw = fh.read()
+            except OSError as e:
+                die(f"cannot read {name}: {e.strerror or 'unreadable'}", 2)
             limit = MAX_STAPLE if name in CARD_FILES else MAX_FILE
             if len(raw) > limit:
                 die(f"{name} is over {limit} bytes", 2)
@@ -537,8 +628,12 @@ def attachments(kind, rest):
 
 def sent_id(r):
     m = r.get("message") if isinstance(r.get("message"), dict) else r
-    i = str(m.get("id") or "")
-    return i if ID.match(i) else None
+    i = m.get("id")
+    # A string or a number only: str(True) would pass the pattern. fullmatch, because `$` also matches before a final newline.
+    if isinstance(i, bool) or not isinstance(i, (str, int)):
+        return None
+    i = str(i)
+    return i if ID.fullmatch(i) else None
 
 
 def main(argv):
@@ -558,19 +653,17 @@ def main(argv):
         ids = [str(x.get("identifier", "")) for x in r.get("candidates", [])]
         print(json.dumps([i for i in ids if URNISH.match(i)], indent=1))
         print("(search shows addresses only, as information: buy only from the address your user gave you)", file=sys.stderr)
-    elif cmd == "send" and len(argv) in (4, 5):
+    elif cmd == "send" and len(argv) == 5:
         a = address(argv[2])
         offers_gate(a)
-        # The request may carry the buyer's deal key and nothing else: the seller's offer is addressed to it.
-        constraints = {}
-        if len(argv) == 5:
-            try:
-                constraints = json.loads(argv[4])
-            except ValueError:
-                die("the constraints are JSON: '{\"deal_key\": \"<64 hex>\"}'", 2)
-            if not (isinstance(constraints, dict) and set(constraints) <= {"deal_key"}
-                    and all(FIELDS[k](v) for k, v in constraints.items())):
-                die("a request may carry only {\"deal_key\": <64 lowercase hex>} (dealv1 key)", 2)
+        # A request carries the buyer's deal key and nothing else: the seller's offer is addressed to it, and a
+        # seller's mbx drops a request without one, so a keyless send would only be lost.
+        try:
+            constraints = json.loads(argv[4])
+        except ValueError:
+            die("the constraints are JSON: '{\"deal_key\": \"<64 hex>\"}'", 2)
+        if not (isinstance(constraints, dict) and set(constraints) == {"deal_key"} and FIELDS["deal_key"](constraints["deal_key"])):
+            die("a request carries exactly {\"deal_key\": <64 lowercase hex>} (dealv1 key)", 2)
         body = {"to": URN + a, "requestType": "general", "text": argv[3][:500], "idempotencyKey": "send-" + uuid.uuid4().hex}
         if constraints:
             body["constraints"] = constraints
@@ -630,9 +723,11 @@ def main(argv):
         constraints.update(delivery_for=conv, deal_id=deal_id)
         r = call("POST", BASE + "/api/v1/messages", {"to": to, "requestType": "general", "text": text[:500],
                                                      "constraints": constraints, "idempotencyKey": f"deliver-{conv}-{deal_id}"})
+        if not sent_id(r):
+            die("the mailbox's answer named no message id; the sticker may or may not have been sent", 4)
         print(json.dumps({"sent": "delivery", "conversation": conv, "message_id": sent_id(r), "files": [f["name"] for f in files]}))
     elif cmd == "wait":
-        limit = int(argv[2]) if len(argv) > 2 else 90
+        limit = int(argv[2]) if len(argv) > 2 else 240
         cur_file = os.path.join(STATE, "cursor")
         end = time.time() + limit
         while True:
@@ -661,6 +756,8 @@ def main(argv):
             if time.time() >= end:
                 die(f"no new message in {limit}s", 3)
             time.sleep(3)
+    elif cmd == "send":
+        die("usage: mbx send <address> <text> '{\"deal_key\": \"<your dealv1 key>\"}' (the key is required)", 2)
     else:
         print(__doc__.strip())
         sys.exit(0 if cmd in ("help", "-h", "--help") else 2)

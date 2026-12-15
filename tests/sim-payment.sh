@@ -45,6 +45,12 @@ for pair in "USD lightning" "BTC simulated"; do
 done
 refused seller dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated || fail "an offer addressed to the buyer was taken by another key"
 [ ! -e "$T/buyer/deals/conv-bad/deal.json" ] || fail "a refused offer left a deal behind"
+# A proposal `mbx wait` marked as not matching (a changed or missing digest, a price or rail that differs) is not agreed either,
+# even though the offer file itself is exactly the one asked for.
+mkdir -p "$T/buyer/deals/conv-mm"; echo '{"digests":"mismatch"}' >"$T/buyer/deals/conv-mm/offer-check.json"
+if err=$(as buyer dealv1 agree-buyer conv-mm "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated 2>&1 >/dev/null); then fail "the buyer agreed to a proposal marked as not matching"; fi
+grep -q "does not match the offer your user picked" <<<"$err" || fail "a proposal marked as not matching was refused for another reason: $err"
+[ ! -e "$T/buyer/deals/conv-mm/deal.json" ] || fail "a refused proposal left a deal behind"
 
 as buyer dealv1 agree-buyer conv-1 "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated --digest "$offer" > "$T/bagree.json"
 id=$(jq -r .deal_id "$T/bagree.json"); [ "$id" = "$(jq -r .deal_id "$T/offered.json")" ] || fail "the two sides name different deals"
@@ -85,6 +91,17 @@ for l in "$leg" "$T/seller/deals/conv-1/outgoing/payee-leg.json"; do
   jq -e '[.. | objects | select(has("rail")) | .rail] == ["simulated"]' "$l" >/dev/null || fail "$l is not sealed as simulated"
 done
 if as seller dealv1 deliver conv-1 >/dev/null 2>&1; then fail "the delivery was sealed before any commit check"; fi
+# A commit at a lower price pauses for the user: one short output with the id, the card file and the card, and sealing the answer against
+# that file (which holds only the card) is accepted, so the seller needs no second check and no file of its own.
+set +e; cc=$(as seller dealv1 check conv-1 --price 40 USD 2>/dev/null); crc=$?; set -e
+[ "$crc" != 0 ] || fail "a commit at 40 cents passed: $cc"
+[ "$(jq -r .verdict <<<"$cc")" = pause ] || fail "a commit at 40 cents did not pause: $cc"
+ccid=$(jq -re .check_id <<<"$cc") || fail "the paused check printed no check_id: $cc"
+cfile=$(jq -re .card_file <<<"$cc") || fail "the paused check printed no card_file: $cc"
+[ "$(jq -r .approval_text <<<"$cc")"$'\n' = "$(cat "$cfile")"$'\n' ] || fail "the card file does not hold exactly the card"
+[ "$(wc -l <<<"$cc" | tr -d ' ')" = 1 ] || fail "the paused check printed more than one line"
+r=$(deal seller note --deal "$id" --kind approval --check "$ccid" --choice hold --said "no" --shown-card "$cfile" 2>&1) \
+  || fail "sealing the answer against the card file was refused: $r"
 as seller dealv1 check conv-1 >/dev/null
 as seller dealv1 deliver conv-1 >/dev/null
 as buyer dealv1 keep conv-1 "$T/seller/deals/conv-1/outgoing/payee-leg.json" >/dev/null

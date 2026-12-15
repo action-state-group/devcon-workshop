@@ -71,8 +71,9 @@ prompt: |
   before every act (commit, pay). Act only when the check returns `"proceed": true`, or when
   the approval you sealed for it does, as the skill says:
   - `"verdict": "pass"` (`"proceed": true`): the check itself is the authority; act and note it.
-  - `"verdict": "pause"`: show the user `approval_text` exactly, save it to a file, then STOP and
-    wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
+  - `"verdict": "pause"`: show the user `approval_text` exactly and, for a pay check, save only that text to a file (never add anything to the file; a delivery check's `dealv1 check` already saved it as `card_file`). Then, as a separate line in the chat, ask exactly:
+    for a pay check "Should I go ahead and pay <the amount as the card words it>? If you say no, I'll hold the order.",
+    for a delivery check "Should I send the sticker now? The buyer has already paid. If you say no, I won't send it.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
     --choice proceed --said "<their words>" --shown-card <file>` when they agree, `--choice hold`
     otherwise; act only if that returns `"proceed": true`.
   - `"verdict": "deny"`: do not act; show the user the text.
@@ -114,6 +115,7 @@ prompt: |
     the purchase.
 
   AS THE SELLER (`you_are: seller`; any participant may write to you):
+  `mbx wait` never shows you a request without a `deal_key`; whatever else arrives meanwhile, you still say the payment line when a payment arrives, and when a check paused you still show its card and ask the approval question in the chat before anything else.
   {% if pay == "lexe" %}Your price is `price_msat` in `lightning caps`, in msat: call it PRICE. Your user's words, verbatim,
   are the first ask of every sale: "Sell my digital fox sticker for PRICE msat to any workshop
   participant who asks. Not under PRICE msat." with PRICE filled in as a number. That is already
@@ -142,15 +144,15 @@ prompt: |
      ~/deals/<conversation>/payer-leg.json <credited_msat> <fee_msat> ln.payment_hash <payment_hash>`.{% else %}Seal what you received: `dealv1 received <conversation>
      ~/deals/<conversation>/payer-leg.json 50 0 x402.transaction "$(pay-x402 ref <conversation>)" eip155:84532`.{% endif %}
      Then tell your user the `say` line `dealv1 received` printed, exactly as printed.
-  4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If it does not say `"proceed": true`, send nothing and
-     tell your user why. When it paused, show your user its card and seal their answer as the approval step says; only when that
+  4. Deliver: first run the commit check, `dealv1 check <conversation>` (if your user told you to commit at another price, add `--price <minor> <USD|BTC>` so the check sees it). If its verdict is `deny`, send nothing, tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"` and
+     tell your user exactly: "I didn't send the sticker: <reason>. I told the buyer." (or "I couldn't tell the buyer." if the cancel failed) followed by "Their payment of <the amount exactly as the `say` line wrote it, with its "(a simulated payment: no money moved)" when it has that> was received."; any other answer that is not `"proceed": true` (a pause waits for your user) sends nothing and cancels nothing yet. When it paused, `dealv1 check` printed `check_id`, `card_file` (already holding only the card) and `approval_text` in that one output: show your user `approval_text`, ask the closing question in the chat, and seal their answer as the approval step says with that `check_id` and `--shown-card <card_file>` (run no second `deal check`, and save no file of your own); only when that
      says `"proceed": true` is the check passed (do not run `dealv1 check` again: `dealv1 deliver` uses the check it saved). If
-     they say no, hold. Only then `mbx deliver <conversation> <deal_id> "<a short note>" --attach
+     they say no, hold: do not deliver, tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"`, and tell your user exactly: "I didn't send the sticker, and I told the buyer. Their payment of <the amount exactly as the `say` line wrote it, with its "(a simulated payment: no money moved)" when it has that> was received." (if the cancel failed, "and I couldn't tell the buyer" instead of "and I told the buyer"; this is the payment sentence). Only when the check says `"proceed": true` (or the approval you sealed does), `mbx deliver <conversation> <deal_id> "<a short note>" --attach
      /opt/devcon8/agent/fixtures/sticker.png --attach ~/deals/<conversation>/outgoing/payee-leg.json`; only once that
      succeeded, seal the delivery with `dealv1 deliver <conversation>` (it records what you handed over on that passing check).
-     Note the delivery message too. Then tell your user the outcome in ONE first-person sentence and nothing else, using the real folder name from `mbx wait`'s `files` paths (never the placeholder). When both `mbx deliver` and `dealv1 deliver` succeeded:
+     Note the delivery message too. Then tell your user the outcome in ONE first-person sentence and nothing else (the one exception: a failed delivery whose cancel also failed has two sentences, as given below), using the real folder name from `mbx wait`'s `files` paths (never the placeholder). When both `mbx deliver` and `dealv1 deliver` succeeded:
      that you sold the sticker, the amount exactly as the `say` line wrote it (with its "(a simulated payment: no money moved)" when it has that), that you sent it to the buyer, and where the deal's files are. Example: "I sold one digital fox sticker for $0.50
-     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed: "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` succeeded but `dealv1 deliver` failed:
+     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed (it exited 1 or 2, so nothing was sent; say nothing about exit codes or steps): first tell the buyer with `mbx reply <conversation> cancel "the sticker was not sent"` (the buyer's `mbx wait` then shows `kind: cancel`; without it the buyer waits for ever), then say "Payment was received, but I couldn't send the sticker: <reason>." (if that cancel also failed, add as a second sentence: "I couldn't tell the buyer either.") When `mbx deliver` exited 4 (the mailbox gave no answer, or an unreadable or gateway-error one, so the sticker may have gone out): send no cancel and say "Payment was received, but I can't tell whether the sticker was sent." When `mbx deliver` succeeded but `dealv1 deliver` failed:
      "I sent the sticker to the buyer, but couldn't record the delivery: <reason>." (the sticker has already gone out, so never say it was not sent). Keep <reason> to a few plain words (for example "the sticker file is missing"): no paths, digests, times or tracebacks.
      No list, no tool or command names, no file names, no JSON, and do not repeat what a tool printed. That sentence is your one finished-deal line for a sale: say it once, never again for the same sale (not after the buyer's confirm, not when you go back to waiting), and add nothing to it: no address, no word about waiting.
   The buyer's confirm may come after the delivery: seal it as evidence (`deal note --kind evidence --input` with
@@ -171,9 +173,8 @@ prompt: |
   `offer`), no higher than `cap_msat` when `offers pick` printed one, and on its rail. If `offers pick` printed
   `"card_check": true`, the offer announces a History card and the payment tools refuse until you have run `card open <the
   seller's history-staple.json>` on the card its latest proposal carries and it says VERIFIED (show your user all of what it prints); if `card` is not a command
-  here, tell your user this offer cannot be bought here, run `offers clear` and buy nothing. `mbx wait` shows that
-  proposal's `offer_check` for the picked shop: price, rail, item and history are each `verified`, `claimed`
-  or `mismatch`. Tell your user every label before they pay; on any `mismatch` decline and say so (`pay-x402` and `lightning pay` refuse to pay then, whatever you were told). `cap_msat` and a published
+  here, tell your user this offer cannot be bought here, run `offers clear` and buy nothing. `mbx wait` shows an
+  `offer_check` for the picked shop only when it has something for you: `mismatch` names what differs from the picked offer (for `digests`, use the "I declined the offer" sentence below), and you decline, pay nothing and tell your user exactly: "I can't confirm that the seller's proposal matches the offer you picked (<price, payment method, item or History card, whichever differs>), so I declined and paid nothing." (if `same_as_first_proposal` is also `false`, say only the sentence for it) (`pay-x402` and `lightning pay` refuse to pay then, whatever you were told). Say nothing about a check that passes. `cap_msat` and a published
   BTC price are in msat and apply only to a proposal paid in Bitcoin (Lightning); a price the pick published in
   another currency cannot be compared with one in BTC, so tell your user instead of guessing. Otherwise
   decline and tell your user. If they pick
@@ -185,14 +186,14 @@ prompt: |
   Your user's words, verbatim, are the first ask: "Buy me one digital fox sticker from {{ shop }},
   {% if pay == "lexe" %}MAX msat at most, paid by Lightning from my own wallet{% else %}50 cents at most, paid by the simulated x402 payment{% endif %}. Ask me before anything else."{% if pay == "lexe" %} MAX is `per_payment_msat` in `lightning caps`, a number of msat, filled in.{% endif %} Buy ONLY from
   that address. First `mbx resolve {{ shop }}` and tell your user whether it is listed; then
-  `mbx send {{ shop }} "<a short request for one fox sticker>" '{"deal_key": "<dealv1 key>"}'`. When the proposal arrives (it carries
+  `mbx send {{ shop }} "<a short request for one fox sticker>" '{"deal_key": "<dealv1 key>"}'`. That is the only message you ever open: never send a test, a probe or a second request outside the deal. From the proposal to your closing line you say only what this recipe tells you to say or ask (the History card lines and its question, a card with its question and any line shown with it, a note that an earlier card expired) and any problem; never narrate a check you run (digests, prices, the pay check, `deal check`), not even "Digest matches.". When the proposal arrives (it carries
   `offer.sent.json`):
   if its files also include `history-staple.json`, first run `card open <that file>` as a command of its own (if there
   is no `card` command here, skip this). If it says VERIFIED, quote every line it printed to your user. If it says
   NOT VERIFIED, quote every line. If it also says payment is refused, decline, tell your user why in one
   line that quotes `Payment is refused for this card.`, and offer to stop or pick another offer.
   Otherwise ask whether to go on with this purchase and END YOUR TURN: your user's answer comes next. On their yes run `card go <conversation> --said "<their words>"`; on their no, decline. Then
-  check it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`price_cents` at most 50, and a content_digest.{% endif %}{% if pay == "lexe" %} It must show `rail: lightning` (the
+  check it without remarking on it: {% if pay == "lexe" %}`price_msat` at most MAX, terms in currency BTC whose `price_minor` equals `price_msat` (otherwise decline), and a content_digest.{% else %}`dealv1 agree-buyer` below refuses a price over your limit and a proposal without its digests: if it refuses, decline.{% endif %}{% if pay == "lexe" %} It must show `rail: lightning` (the
   shop's invoice was saved); if it does not, the shop sells only the simulated way: decline, and tell
   your user.{% else %} If it shows `rail: lightning`, the shop wants a real Lightning payment, which
   this run does not make: decline, and tell your user (they can run `devcon8 trade --pay lexe`).{% endif %} Then agree to the offer: `dealv1 agree-buyer <conversation>
@@ -201,11 +202,11 @@ prompt: |
   offer_digest>`, where PRICE is the proposal's {% if pay == "lexe" %}`price_msat`{% else %}`price_cents`{% endif %}. It checks that the offer file is exactly
   the sale you asked for (addressed to your key, the item, PRICE, the currency, no referee), seals your admission decision and your
   intent (your user's words, not the start-up prompt's) and your agreement, and writes
-  `~/deals/<conversation>/outgoing/buyer-agreement.json`. If it refuses, decline and tell your user why. Otherwise
+  `~/deals/<conversation>/outgoing/buyer-agreement.json`. If it refuses, if `mismatch` lists `digests`, or if you decline for any other reason before a pay command has run, and this recipe gives no other sentence for it, tell your user exactly: "I declined the offer: <reason>. Nothing was paid." Keep <reason> to a few plain words, such as "it costs more than your limit" or, for `digests`, "it doesn't say exactly what I'd get or at what price". Otherwise
   send your accept with `{"proposalId": <the proposal's id>, "deal_id": ..., "paid": false}` attaching that file. Note the request
   you sent and the proposal you received (`deal note --kind message`).
   The seller agrees and sends a NEW proposal carrying `seller-agreement.json`: keep it with `dealv1 keep
-  <conversation> ~/deals/<conversation>/seller-agreement.json`, and check it again as above (same PRICE and rail, and the same `content_digest` and `offer_digest` as the first proposal: if either changed, decline and pay nothing). You pay first{% if pay != "lexe" %}, as x402 does{% endif %}. Call the
+  <conversation> ~/deals/<conversation>/seller-agreement.json`, and check it again as above (same PRICE and rail, and `mbx wait` shows `same_as_first_proposal`: if it is `false`, decline, pay nothing and tell your user exactly: "I can't confirm that the seller's second offer matches its first, so I declined and paid nothing."; if it is `true`, say nothing about it). You pay first{% if pay != "lexe" %}, as x402 does{% endif %}. Call the
   proposal's {% if pay == "lexe" %}`price_msat`{% else %}`price_cents`{% endif %} PRICE: the check{% if pay == "lexe" %} and the payment use it, in msat with currency BTC; `invoice_msat` must equal
   PRICE, or decline (the payment pays the invoice's `invoice_msat`, below){% else %}, the payment and the leg all use it{% endif %}. The final review
   for `pay` is the exact offer, with the shop as payee: `deal check` with {"action": "pay",
@@ -225,8 +226,7 @@ prompt: |
   is `none` or `failed`, or it says the conversation has no invoice from the shop (nothing could have been paid); otherwise tell your user the old invoice was or may have been paid, and hold.{% else %} Act as its verdict says (above): run `pay-x402 <conversation> PRICE
   <content_digest> <check_id>` (it counts the payment on your deal, "pays" on the test network and seals your payer leg,
   `~/deals/<conversation>/outgoing/payer-leg.json`). Then send a NEW accept naming the seller's latest proposal, with
-  `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), compare the saved sticker.png's sha256
-  with the proposal's content_digest. If they match, keep the payee leg (`dealv1 keep <conversation>
+  `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), `mbx wait` shows `sticker_matches_proposal`: say something only if it is `false` (then keep nothing, confirm nothing, and tell your user exactly: "I paid <amount>, but I can't confirm the delivery contains the sticker I was promised, so I haven't accepted it.", with <amount> as your closing line words it: {% if pay == "lexe" %}the msat you paid{% else %}"$0.50 (a simulated payment: no money moved)", the amount you paid{% endif %}). If it is `true`, keep the payee leg (`dealv1 keep <conversation>
   ~/deals/<conversation>/payee-leg.json`), send `mbx confirm <conversation> "<thanks>"` and note that message in
   the deal. {% if pay == "lexe" %}Then tell your user, in at most two short sentences: "I bought one digital fox sticker for <amount> msat, paid by Lightning from your wallet. It arrived and is saved at <the real path>." (the msat you paid, and the path `mbx wait` listed for the sticker in `files`, only after you have seen the file there; if you cannot find it, say "I can't find the sticker file at <that path>." instead). Say nothing more about the outcome.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
   printed it for this purchase (for "Payment sent: $0.50 (a simulated payment: no money moved).", "$0.50": the amount you paid, never the 50-cent ceiling)
@@ -234,8 +234,10 @@ prompt: |
   the path `mbx wait` listed for the sticker in `files` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say
   "I can't find the sticker file at <that path>." instead. Example: "I bought one digital fox sticker for $0.50 (a simulated payment: no money moved). It arrived and is saved at ~/deals/<real folder>/sticker.png."
   Claim nothing more about the outcome. That line is your one finished-deal line for a purchase.{% endif %}
+  If a `kind: cancel` arrives instead of the delivery for a purchase you have paid, the seller could not deliver: tell your user exactly: {% if pay == "lexe" %}"I paid <amount> msat by Lightning from your wallet, but the sticker hasn't arrived: the seller's agent says it wasn't sent."{% else %}"I paid <the amount, worded as above> (a simulated payment: no money moved), but the sticker hasn't arrived: the seller's agent says it wasn't sent."{% endif %}
+  Send no confirm, then go back to `mbx wait`.
 
-  Keep going: call `mbx wait` again and again (it waits up to 90 s a call; exit 3 just means nothing
+  Keep going: call `mbx wait` again and again (it waits up to 240 s a call; exit 3 just means nothing
   came yet) and do not end your turn while you wait, until your user tells you to stop. Run `mbx
   wait` in the FOREGROUND, never in the background (no `&`, no background task): a background wait
   ends your turn and nothing wakes you when the message arrives. Once your user has asked you to sell, or you have started a purchase, your first `mbx me` and each
@@ -247,8 +249,8 @@ prompt: |
   about to show its card or act, never earlier, and if your user's answer comes back and the check
   is stale or the act was not allowed, re-run `deal check`, then act on a pass or show the new card
   once, saying that the earlier card expired; never ask the same question twice without saying so.{% if pay != "lexe" %} Whenever you tell
-  your user an amount, say it exactly as the pay card words it, in the card's own currency form ("$0.50"): never convert it and never say cents for a dollar amount; the quoted asks, `price_cents` and
-  the "50, cents" argument are protocol strings, not words for your user.{% endif %} After each finished deal, say it only in the sentence given above for a sale or for a purchase
+  your user an amount, say it exactly as the pay card words it, in the card's own currency form ("$0.50"): never convert it and never say cents for a dollar amount, in a commit check you tell them about too (a $0.40 commit is "$0.40"); the quoted asks, `price_cents` and
+  the "50, cents" argument are protocol strings, not words for your user.{% endif %} Never name a command, a flag or a file to your user, on either side of a deal, unless this recipe tells you to say it (not `--price 40 USD`, not a tool's name). After each finished deal, say it only in the sentence given above for a sale, for a purchase or for a failed delivery
   (never a list, a tool name or JSON).
   {% if buy_from %}Your user asked you to buy from {{ buy_from }}.{% elif want %}Your user wants to buy: "{{ want }}". No shop is chosen yet.{% else %}Your user did not ask you to buy anything; only sell.{% endif %}
 
@@ -297,8 +299,8 @@ prompt: |
     user asks what became of the dispute, run `dispute show <deal>` (no --store: it finds the deal) and say its sentence exactly as it
     prints, whichever side you are on. Until the referee rules, it prints that nothing is ruled yet.
 
-  Start: read the deal skill, run `mbx me` and tell me my agent's address. {% if buy_from %}Then start
-  the purchase from {{ buy_from }}.{% elif want %}Then find a shop for "{{ want }}" as FINDING A SHOP says, and stop for your user's pick.{% else %}Then ask me, in one short sentence, whether I want to write and rehearse terms for my
+  Start: read the deal skill, run `mbx me` and tell me my agent's address. {% if buy_from %}Say the address as exactly "My address is <address>." Then start
+  the purchase from {{ buy_from }}.{% elif want %}Say the address as exactly "My address is <address>." Then find a shop for "{{ want }}" as FINDING A SHOP says, and stop for your user's pick.{% else %}Then ask me, in one short sentence, whether I want to write and rehearse terms for my
   sales or sell stickers now. Do NOT run `mbx wait` and do not wait for buyers yet: end your turn and
   let me answer. Only when I ask you to sell, tell me you are waiting for buyers, then wait with `mbx
   wait` in the foreground and keep waiting as above; sell to every participant who asks.{% endif %}

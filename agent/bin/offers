@@ -18,7 +18,8 @@ An offer's item, price, rail and History card come from the entry's `trustManife
 ({"v": 0, "item", "price": {"amount", "unit"}, "rail", "historyStaple", "historyKey", "historyCheckpointKey"}, unit msat or
 usd_cent); an entry without one is listed as "not published". Seller text is never shown, only fields
 checked here. Each field of the shortlist is the seller's claim; `mbx` labels the proposal's price,
-rail and card as verified, claimed or mismatch against the picked offer before anything is paid.
+rail and card as verified, claimed or mismatch against the picked offer before anything is paid (every label
+stays in a file the pay commands read; `mbx wait` prints only a mismatch and the History label).
 """
 import json, os, re, sys, urllib.error, urllib.parse, urllib.request
 

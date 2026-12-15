@@ -2,7 +2,6 @@
 
 Run: python3 -I tests/test_mbx.py   (no network; the gateway is never called)
 """
-import hashlib
 import base64, contextlib, hashlib, io, importlib.machinery, importlib.util, json, os, sys, tempfile, unittest, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,6 +246,82 @@ class Mbx(unittest.TestCase):
         self.bought("conv_2")
         mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", deep, encoding="zlib", b64=packed)]}, conv="conv_2"))
 
+    def test_an_unreadable_attachment_is_one_plain_line_not_a_traceback(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as r:
+            mbx.attachments("delivery", ["--attach", os.path.join(self.tmp.name, "nope", "sticker.png")])
+        self.assertEqual(r.exception.code, 2)
+        self.assertEqual(err.getvalue().strip(), "mbx: cannot read sticker.png: No such file or directory")
+
+    def test_no_answer_from_the_mailbox_is_one_plain_line_with_exit_4(self):
+        # A fresh copy: other tests replace mbx.call. Nothing listens on port 1, so the connection is refused.
+        fresh = importlib.util.module_from_spec(spec)
+        loader.exec_module(fresh)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as r:
+            fresh.call("POST", "http://127.0.0.1:1/api/v1/messages", {"x": 1}, auth=False)
+        self.assertEqual(r.exception.code, 4)
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        self.assertIn("may or may not have gone through", err.getvalue())
+
+    def test_a_gateway_error_or_unreadable_answer_to_a_post_is_exit_4_not_1(self):
+        # The request may have been taken: the seller must not tell the buyer "not sent". A 4xx is a plain refusal (exit 1).
+        import http.server, threading
+        answers = {"/502": (502, b"bad gateway"), "/junk": (200, b"{not json"), "/null": (200, b"null"), "/cut": (200, b"{\"a\":"), "/400": (400, b"no")}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                code, body = answers[self.path]
+                # /cut promises more bytes than it sends, then closes: an IncompleteRead on the client
+                self.send_response(code); self.send_header("Content-Length", str(len(body) + (50 if self.path == "/cut" else 0)))
+                self.end_headers(); self.wfile.write(body); self.close_connection = True
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        fresh = importlib.util.module_from_spec(spec)
+        loader.exec_module(fresh)
+        try:
+            for path, want in (("/502", 4), ("/junk", 4), ("/null", 4), ("/cut", 4), ("/400", 1)):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as r:
+                    fresh.call("POST", f"http://127.0.0.1:{srv.server_port}{path}", {"x": 1}, auth=False)
+                self.assertEqual(r.exception.code, want, path)
+                # (the server thread shares stderr, so count mbx's own lines)
+                self.assertEqual(len([l for l in err.getvalue().splitlines() if l.startswith("mbx:")]), 1, err.getvalue())
+                self.assertNotIn("Traceback", err.getvalue().split("mbx:")[1] if "mbx:" in err.getvalue() else "")
+        finally:
+            srv.shutdown()
+
+    def test_a_delivery_answer_without_a_message_id_is_exit_4_not_success(self):
+        fresh = importlib.util.module_from_spec(spec)
+        loader.exec_module(fresh)
+        fresh.STATE = os.path.join(self.tmp.name, "fresh-state")
+        os.makedirs(fresh.STATE)
+        json.dump({"conv_1": "urn:air:host39.org:personal:buyer@agentboxnanda.org"}, open(os.path.join(fresh.STATE, "peers.json"), "w"))
+        fresh.call = lambda *a, **k: {}  # an empty 200 body
+        png = os.path.join(self.tmp.name, "sticker.png"); open(png, "wb").write(PNG)
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as r:
+            fresh.main(["mbx", "deliver", "conv_1", "deal-1", "Your fox sticker.", "--attach", png])
+        self.assertEqual(r.exception.code, 4)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_only_a_real_message_id_counts_as_sent(self):
+        for bad in ({}, {"message": {"id": True}}, {"id": None}, {"id": ""}, {"id": "a\n"}, {"message": {"id": ["x"]}}, {"id": 1.5}):
+            self.assertIsNone(mbx.sent_id(bad), bad)
+        self.assertEqual(mbx.sent_id({"message": {"id": "m_1"}}), "m_1")
+        self.assertEqual(mbx.sent_id({"id": 7}), "7")
+
+    def test_wait_stays_under_the_tool_timeout(self):
+        # trader.yaml gives the developer extension 300 s per call; a longer wait is killed mid-call.
+        import re
+        recipe = open(os.path.join(HERE, "..", "agent", "recipes", "trader.yaml")).read()
+        tool_timeout = int(re.search(r"name: developer\n\s+timeout: (\d+)", recipe).group(1))
+        default = int(re.search(r"default (\d+) s", mbx.__doc__).group(1))
+        self.assertLess(default, tool_timeout)
+        self.assertIn(f"waits up to {default} s a call", recipe)
+
     def test_email_and_unknown_kinds_dropped(self):
         self.assertIsNone(mbx.parse(self.msg("email", {})))
         self.assertIsNone(mbx.parse(self.msg("request", {"channel": "email"})))
@@ -256,7 +331,7 @@ class Mbx(unittest.TestCase):
         with open(os.path.join(mbx.STATE, "buying.json"), "w") as f:
             json.dump({"conv_1": "shop@agentboxnanda.org"}, f)
         self.assertEqual(mbx.parse(self.msg("proposal", {}))["you_are"], "buyer")
-        self.assertEqual(mbx.parse(self.msg("request", {}, conv="conv_2"))["you_are"], "seller")
+        self.assertEqual(mbx.parse(self.msg("request", {"deal_key": "ab" * 32}, conv="conv_2"))["you_are"], "seller")
 
     def bought(self, conv="conv_1"):
         with open(os.path.join(mbx.STATE, "buying.json"), "w") as f:
@@ -267,12 +342,98 @@ class Mbx(unittest.TestCase):
         m["sender"] = sender
         return m
 
+    def test_later_proposal_is_compared_with_the_first_by_the_tool(self):
+        self.bought()
+        cd, od = hashlib.sha256(PNG).hexdigest(), "cd" * 32
+        c = {"deal_id": "d1", "content_digest": cd, "offer_digest": od}
+        self.assertNotIn("same_as_first_proposal", mbx.parse(self.msg("proposal", c)))
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], True)  # a re-read of the first one too
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c, offer_digest="ee" * 32)))["same_as_first_proposal"], False)
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))["same_as_first_proposal"], False)
+        # a later proposal that names no digest is not the first one either
+        self.assertIs(mbx.parse(self.msg("proposal", {"deal_id": "d1"}))["same_as_first_proposal"], False)
+        # the first snapshot is write-once: a later, different proposal never replaces it
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], True)
+        # a damaged snapshot vouches for nothing
+        with open(os.path.join(mbx.DEALS, "conv_1", "first-proposal.json"), "w") as f:
+            f.write("{")
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], False)
+
+    def test_a_first_proposal_without_digests_or_with_two_prices_blocks_payment_and_agreement(self):
+        self.bought()
+        for n, c in enumerate(({"deal_id": "d1", "price_cents": 50},
+                               {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50, "price_msat": 50})):
+            out = mbx.parse(self.msg("proposal", c, conv="conv_1"))
+            self.assertEqual(out["offer_check"], {"mismatch": ["digests"]}, c)
+            with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+                self.assertEqual(json.load(f)["digests"], "mismatch")
+            self.assertFalse(os.path.exists(os.path.join(mbx.DEALS, "conv_1", "first-proposal.json")))  # no baseline from it
+        # a complete later proposal does not become the baseline after an incomplete first one... it IS the first complete one
+        good = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        self.assertNotIn("offer_check", mbx.parse(self.msg("proposal", good)))
+
+    def test_price_unit_is_part_of_the_baseline(self):
+        self.bought()
+        c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        mbx.parse(self.msg("proposal", c))
+        other = {k: v for k, v in c.items() if k != "price_cents"}
+        self.assertIs(mbx.parse(self.msg("proposal", dict(other, price_msat=50)))["same_as_first_proposal"], False)
+
+    def test_later_proposal_cannot_ask_for_more(self):
+        self.bought()
+        c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        mbx.parse(self.msg("proposal", c))
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], True)
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c, price_cents=60)))["same_as_first_proposal"], False)
+
+    def test_changed_digest_makes_the_offer_check_a_mismatch_the_pay_commands_refuse(self):
+        self.bought()
+        shop = "shop@agentboxnanda.org"
+        with open(os.path.join(mbx.STATE, "picks.json"), "w") as f:
+            json.dump({"conv_1": {"address": shop, "offer": {"price_minor": 50, "currency": "USD", "rail": "x402"}}}, f)
+        c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        mbx.parse(self.msg("proposal", c))
+        out = mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))
+        self.assertNotIn("offer_check", out)  # a changed digest has its own word, same_as_first_proposal; no label to read out
+        with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+            self.assertEqual(json.load(f)["digests"], "mismatch")
+        self.assertNotIn("offer_check", mbx.parse(self.msg("proposal", dict(c))))
+        with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+            self.assertEqual(json.load(f)["digests"], "verified")
+        # with no offer picked at all, the pay commands still get the mismatch
+        os.unlink(os.path.join(mbx.STATE, "picks.json"))
+        out = mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))
+        with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+            self.assertEqual(json.load(f)["digests"], "mismatch")
+
+    def test_delivery_says_whether_the_sticker_is_the_one_promised(self):
+        self.bought()
+        digest = hashlib.sha256(PNG).hexdigest()
+        mbx.parse(self.msg("proposal", {"deal_id": "d1", "content_digest": digest, "offer_digest": "cd" * 32}))
+        good = mbx.parse(self.delivery([attach("sticker.png", PNG)]))
+        self.assertIs(good["sticker_matches_proposal"], True)
+        # (the matching one is still on disk) no sticker in this delivery, even though an earlier one left a file behind
+        none = mbx.parse(self.delivery([attach("payee-leg.json", b"{}")]))
+        self.assertIs(none["sticker_matches_proposal"], False)
+        ch = lambda k, d: len(d).to_bytes(4, "big") + k + d + zlib.crc32(k + d).to_bytes(4, "big")
+        ihdr = (2).to_bytes(4, "big") * 2 + bytes([8, 6, 0, 0, 0])
+        other_png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", ihdr) + ch(b"IDAT", zlib.compress(bytes(18))) + ch(b"IEND", b"")
+        other = mbx.parse(self.delivery([attach("sticker.png", other_png)]))
+        self.assertTrue(other.get("files"), "the valid sticker was refused, so the comparison was never made")
+        self.assertIs(other["sticker_matches_proposal"], False)
+        # a damaged snapshot makes no promise to match
+        with open(os.path.join(mbx.DEALS, "conv_1", "first-proposal.json"), "w") as f:
+            f.write("[]")
+        self.assertIs(mbx.parse(self.delivery([attach("sticker.png", PNG)]))["sticker_matches_proposal"], False)
+        # no first proposal on record: nothing to match
+        self.bought("conv_2")
+        self.assertIs(mbx.parse(self.delivery([attach("sticker.png", PNG)], conv="conv_2"))["sticker_matches_proposal"], False)
+
     def test_delivery_only_from_the_shop_bought_from(self):
         self.bought()
         for sender in ("urn:air:host39.org:personal:stranger@agentboxnanda.org", "https://gw.example/agents/stranger"):
-            out = mbx.parse(self.delivery([attach("sticker.png", PNG)], sender=sender))
-            self.assertEqual(out["kind"], "request", sender)
-            self.assertNotIn("files", out, sender)
+            # a stranger's "delivery" is a request with no deal key: dropped, its files never saved
+            self.assertIsNone(mbx.parse(self.delivery([attach("sticker.png", PNG)], sender=sender)), sender)
         out = mbx.parse(self.delivery([attach("sticker.png", PNG)], sender="https://gw.example/agents/shop"))
         self.assertEqual(out["kind"], "delivery")
 
@@ -285,16 +446,14 @@ class Mbx(unittest.TestCase):
 
     def test_sticker_only_through_a_delivery_for_our_purchase(self):
         # not ours: a stranger's request naming a conversation we never opened stays a request
-        out = mbx.parse(self.delivery([attach("sticker.png", PNG)], conv="not_ours"))
-        self.assertEqual(out["kind"], "request")
-        self.assertNotIn("files", out)
+        self.assertIsNone(mbx.parse(self.delivery([attach("sticker.png", PNG)], conv="not_ours")))
         self.bought()
         for kind in ("confirm", "proposal", "accept"):
             out = mbx.parse(self.msg(kind, {"files": [attach("sticker.png", PNG)]}))
             self.assertNotIn("files", out, kind)
 
     def test_seller_learns_where_to_deliver(self):
-        m = self.msg("request", {}, conv="conv_9")
+        m = self.msg("request", {"deal_key": "ab" * 32}, conv="conv_9")
         m["sender"] = "urn:air:host39.org:personal:buyer@agentboxnanda.org"
         mbx.parse(m)
         self.assertEqual(mbx.reply_to(mbx.state("peers.json")["conv_9"]), "urn:air:host39.org:personal:buyer@agentboxnanda.org")
@@ -367,9 +526,11 @@ class Mbx(unittest.TestCase):
     def test_deal_key_is_shown_only_as_64_hex(self):
         good = "ab" * 32
         self.assertEqual(mbx.parse(self.msg("request", {"deal_key": good}))["constraints"]["deal_key"], good)
-        out = mbx.parse(self.msg("request", {"deal_key": "AB" * 32}))
-        self.assertNotIn("deal_key", out["constraints"])
-        self.assertIn("deal_key", out["dropped"])
+        # a request whose key is not 64 lowercase hex carries no key at all, so it is dropped before the model sees it
+        self.assertIsNone(mbx.parse(self.msg("request", {"deal_key": "AB" * 32})))
+        self.assertIsNone(mbx.parse(self.msg("request", {"deal_key": good + "\n"})))
+        self.assertIsNone(mbx.parse(self.msg("request", {})))
+        self.assertIsNone(mbx.parse(self.msg("request", {"files": []})))
 
     def test_requests_name_a_user_agent(self):
         # Cloudflare in front of the NANDA Index refuses urllib's default "Python-urllib/3.x" (403, 1010).
@@ -390,8 +551,20 @@ class Mbx(unittest.TestCase):
         files = []
         if staple_key is not None:
             files = [attach("history-staple.json", json.dumps({"staple": {"reply": {"responder": staple_key}}}).encode())]
-        msg["constraints"] = dict(constraints, files=files)
-        return mbx.parse(msg)
+        msg["constraints"] = dict({"content_digest": "ab" * 32, "offer_digest": "cd" * 32}, **constraints, files=files)
+        out = mbx.parse(msg)
+        # The printed `offer_check` is short on purpose (see test_offer_check_prints_only_what_needs_the_model); these tests read
+        # the full labels from the file the pay commands read.
+        try:
+            with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+                labels = json.load(f)
+        except FileNotFoundError:
+            return out
+        out["shown_offer_check"] = out.get("offer_check")
+        full = {k: v for k, v in labels.items() if not k.startswith("history_") and k != "digests"}
+        if full:  # no offer picked: the file holds only the digest verdict, and nothing is printed
+            out["offer_check"] = full
+        return out
 
     LN = {"item": "digital fox sticker", "currency": "BTC", "price_minor": 400, "rail": "lightning",
           "history_staple": True, "history_key": "ed25519:abcdef0123"}
@@ -401,6 +574,14 @@ class Mbx(unittest.TestCase):
         out = self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")
         self.assertEqual(out["offer_check"], {"item": "claimed", "price": "verified", "rail": "verified", "amount": 400,
                                             "unit": "msat", "history": "claimed"})
+
+    def test_offer_check_prints_only_what_needs_the_model(self):
+        self.pick(self.LN)
+        out = self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")
+        self.assertEqual(out["shown_offer_check"], {"history": "claimed"})  # nothing passing to read out, History still shown
+        out = self.proposal({"price_msat": 900}, staple_key="ed25519:abcdef0123")
+        self.assertEqual(out["shown_offer_check"], {"mismatch": ["price"], "history": "claimed"})
+        self.assertEqual(out["offer_check"]["price"], "mismatch")  # the file keeps every label for the pay commands
 
     def test_offer_check_is_written_for_the_payment_gate(self):
         self.pick(self.LN)

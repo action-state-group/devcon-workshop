@@ -113,6 +113,11 @@ agree-buyer)
       *) die "this proposal carries a History card: run card open $dir/history-staple.json first" ;;
     esac
   fi
+  # Nothing is agreed on a proposal `mbx wait` marked as not matching (a changed or missing digest, a price or rail that differs
+  # from the offer the user picked): the pay commands refuse it later, and this refuses it first.
+  if [ -s "$dir/offer-check.json" ] && jq -e 'type == "object" and ([.[] | select(. == "mismatch")] | length) > 0' "$dir/offer-check.json" >/dev/null 2>&1; then
+    die "this proposal does not match the offer your user picked (or names no digest): decline, nothing is agreed"
+  fi
   verbatim="" shop="" rail="" want_digest="" max=""
   while [ $# -gt 0 ]; do case $1 in --verbatim) verbatim=${2:?}; shift 2 ;; --shop) shop=${2:?}; shift 2 ;; --rail) rail=${2:?}; shift 2 ;; --digest) want_digest=${2:?}; shift 2 ;; --max) max=${2:?}; shift 2 ;; *) die "unknown argument $1" ;; esac; done
   whole "$minor" price; cur "$c"; need_file "$file"
@@ -177,7 +182,13 @@ check)
   jq -c '{check_id}' <<<"$chk" >"$dir/commit-check.json"
   # A pause is not a pass: nothing is sent until your user approves it and the approval note says proceed (the generic approval
   # step); `dealv1 deliver` then seals on this same check, and the deal refuses the delivery if the check still does not proceed.
-  [ "$(jq -r .proceed <<<"$chk")" = true ] || { jq -c . <<<"$chk"; die "the commit check did not pass (or is paused for your user): do not send the sticker until it is approved"; }
+  if [ "$(jq -r .proceed <<<"$chk")" != true ]; then
+    # One short object, not the whole check: the id, the file to seal as shown, and the card to show. The file holds only the card.
+    mkdir -p "$dir/outgoing"; card=$dir/outgoing/commit-card.txt
+    jq -r '.approval_text // ""' <<<"$chk" >"$card"
+    jq -c --arg f "$card" '{verdict, check_id, card_file:$f, approval_text}' <<<"$chk"
+    die "the commit check did not pass (or is paused for your user): do not send the sticker until it is approved"
+  fi
   jq -nc '{proceed:true}' ;;
 deliver)
   dir=$(conv_dir "${1:-}"); id=$(deal_id "$dir")
