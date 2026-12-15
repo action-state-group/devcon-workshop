@@ -36,9 +36,10 @@ PY
 ok "card make: the seller's card counts 10 provided, 0 bought"
 
 page=$(jq -r .page <<<"$make")
-grep -q 'the staple you send with a proposal carries none of them' "$page" || fail "card make's page does not say the counts are not in the staple"
-capsulectl verify --bundle "$page" >/dev/null 2>&1 || fail "card make's page does not verify after the note"
-ok "card make's page says its counts are not in the staple, and still verifies"
+grep -q 'is a different one, with no deal counts' "$page" || fail "card make's page does not say the card sent with an offer has no deal counts (the viewer's own text)"
+! grep -q 'These deal counts stay with you' "$page" || fail "card make's page still carries the old workaround note"
+capsulectl verify --bundle "$page" >/dev/null 2>&1 || fail "card make's page does not verify"
+ok "card make's page says in the viewer's own words that the card sent with an offer has no deal counts, and verifies"
 
 card staple >"$work/staple.out" 2>"$work/staple.err" || { cat "$work/staple.err" >&2; fail "card staple"; }
 staple=$HOME/studio/cards/stapled/history-staple.json
