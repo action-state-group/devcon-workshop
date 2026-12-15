@@ -420,26 +420,33 @@ def shop_of_delivery(c, bought, sender):
     return shop if shop and reply_to(sender) in (shop, URN + shop, shop.split("@")[0]) else None
 
 
+def first_snapshot(conv):
+    """The saved first-proposal digests, or None when the file is missing or damaged."""
+    try:
+        with open(os.path.join(DEALS, conv, "first-proposal.json")) as f:
+            v = json.load(f)
+    except (OSError, ValueError):
+        return None
+    ok = isinstance(v, dict) and set(v) == {"content_digest", "offer_digest"} and all(isinstance(x, str) and HEX64.match(x) for x in v.values())
+    return v if ok else None
+
+
 def first_proposal(conv, c):
     """The first proposal's content_digest and offer_digest, kept write-once; True when this proposal says the
     same, False when it differs, None for the first one (or one that names no digest)."""
     mine = {k: c.get(k) for k in ("content_digest", "offer_digest")}
-    if not all(mine.values()):
-        return None
     d = os.path.join(DEALS, conv)
-    os.makedirs(d, mode=0o700, exist_ok=True)
     p = os.path.join(d, "first-proposal.json")
+    if not all(mine.values()):
+        return False if os.path.exists(p) else None  # a later proposal that drops a digest is not the first one
+    os.makedirs(d, mode=0o700, exist_ok=True)
     tmp = p + "." + uuid.uuid4().hex
     with open(tmp, "w") as f:
         json.dump(mine, f)
     try:
         os.link(tmp, p)  # atomic and write-once: an interrupted run never leaves a half-written snapshot
     except FileExistsError:
-        try:
-            with open(p) as f:
-                return json.load(f) == mine
-        except ValueError:
-            return False  # a damaged snapshot cannot vouch for anything
+        return first_snapshot(conv) == mine  # a damaged snapshot (None) vouches for nothing
     finally:
         os.unlink(tmp)
     return None
@@ -503,8 +510,9 @@ def parse(m):
             out.setdefault("dropped", []).append("invoice")
     if kind == "proposal" and out["you_are"] == "buyer" and bought.get(conv):
         chk = offer_check(bought[conv], out["constraints"], saved, conv)
-        if chk and same is not None:
-            chk["digests"] = "verified" if same else "mismatch"  # the pay commands refuse any mismatch
+        if same is not None:
+            # The pay commands refuse any mismatch in this file, with or without an offer the user picked.
+            chk = dict(chk or {}, digests="verified" if same else "mismatch")
         if chk:
             # The model sees the labels; the keys and digest `card open` checks against stay in the file.
             out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_")}
@@ -512,12 +520,7 @@ def parse(m):
             save_json(os.path.join(DEALS, conv, "offer-check.json"), chk)
     if kind == "delivery":
         # The sticker that arrived with this very message against the digest the first proposal promised.
-        want = None
-        try:
-            with open(os.path.join(DEALS, conv, "first-proposal.json")) as f:
-                want = json.load(f).get("content_digest")
-        except (OSError, ValueError):
-            pass
+        want = (first_snapshot(conv) or {}).get("content_digest")
         got = next((x for x in saved if os.path.basename(x) == "sticker.png"), None)
         digest = None
         if got:

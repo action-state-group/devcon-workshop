@@ -70,7 +70,7 @@ prompt: |
   before every act (commit, pay). Act only when the check returns `"proceed": true`, or when
   the approval you sealed for it does, as the skill says:
   - `"verdict": "pass"` (`"proceed": true`): the check itself is the authority; act and note it.
-  - `"verdict": "pause"`: show the user `approval_text` exactly and save only that text to a file (never add anything to the file). Then, as a separate line in the chat, ask exactly:
+  - `"verdict": "pause"`: show the user `approval_text` exactly and, for a pay check, save only that text to a file (never add anything to the file; a delivery check's `dealv1 check` already saved it as `card_file`). Then, as a separate line in the chat, ask exactly:
     for a pay check "Should I go ahead and pay <the amount as the card words it>? If you say no, I'll hold the order.",
     for a delivery check "Should I send the sticker now? The buyer has already paid. If you say no, I won't send it.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
     --choice proceed --said "<their words>" --shown-card <file>` when they agree, `--choice hold`

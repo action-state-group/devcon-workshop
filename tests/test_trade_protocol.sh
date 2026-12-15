@@ -21,7 +21,7 @@ KEY=$(printf 'ab%.0s' $(seq 32))
 # a request names no files, only the buyer's deal key; anything else is refused before it is sent
 if as buyer send shop@agentboxnanda.org "One fox sticker, please." '{"deal_key":"nope"}' 2>/dev/null; then fail "mbx send took a bad deal key"; fi
 if as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\",\"x\":1}" 2>/dev/null; then fail "mbx send took an extra constraint"; fi
-for bad in "" '{}' "{\"deal_key\":\"$KEY\n\"}" "{\"deal_key\":\"${KEY^^}\"}"; do
+for bad in "" '{}' "{\"deal_key\":\"$KEY\n\"}" "{\"deal_key\":\"$(tr a-f A-F <<<"$KEY")\"}"; do
   if [ -z "$bad" ]; then ! as buyer send shop@agentboxnanda.org "One fox sticker, please." 2>/dev/null || fail "mbx send took no deal key"
   else ! as buyer send shop@agentboxnanda.org "One fox sticker, please." "$bad" 2>/dev/null || fail "mbx send took a bad key: $bad"; fi
 done

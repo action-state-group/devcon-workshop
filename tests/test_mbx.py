@@ -350,6 +350,8 @@ class Mbx(unittest.TestCase):
         self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], True)  # a re-read of the first one too
         self.assertIs(mbx.parse(self.msg("proposal", dict(c, offer_digest="ee" * 32)))["same_as_first_proposal"], False)
         self.assertIs(mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))["same_as_first_proposal"], False)
+        # a later proposal that names no digest is not the first one either
+        self.assertIs(mbx.parse(self.msg("proposal", {"deal_id": "d1"}))["same_as_first_proposal"], False)
         # the first snapshot is write-once: a later, different proposal never replaces it
         self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], True)
         # a damaged snapshot vouches for nothing
@@ -369,6 +371,11 @@ class Mbx(unittest.TestCase):
         with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
             self.assertEqual(json.load(f)["digests"], "mismatch")
         self.assertEqual(mbx.parse(self.msg("proposal", dict(c)))["offer_check"]["digests"], "verified")
+        # with no offer picked at all, the pay commands still get the mismatch
+        os.unlink(os.path.join(mbx.STATE, "picks.json"))
+        out = mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))
+        with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+            self.assertEqual(json.load(f)["digests"], "mismatch")
 
     def test_delivery_says_whether_the_sticker_is_the_one_promised(self):
         self.bought()
@@ -376,8 +383,16 @@ class Mbx(unittest.TestCase):
         mbx.parse(self.msg("proposal", {"deal_id": "d1", "content_digest": digest, "offer_digest": "cd" * 32}))
         good = mbx.parse(self.delivery([attach("sticker.png", PNG)]))
         self.assertIs(good["sticker_matches_proposal"], True)
-        other = mbx.parse(self.delivery([attach("sticker.png", PNG + b"x")]))
+        ch = lambda k, d: len(d).to_bytes(4, "big") + k + d + zlib.crc32(k + d).to_bytes(4, "big")
+        ihdr = (2).to_bytes(4, "big") * 2 + bytes([8, 6, 0, 0, 0])
+        other_png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", ihdr) + ch(b"IDAT", zlib.compress(bytes(18))) + ch(b"IEND", b"")
+        other = mbx.parse(self.delivery([attach("sticker.png", other_png)]))
+        self.assertTrue(other.get("files"), "the valid sticker was refused, so the comparison was never made")
         self.assertIs(other["sticker_matches_proposal"], False)
+        # a damaged snapshot makes no promise to match
+        with open(os.path.join(mbx.DEALS, "conv_1", "first-proposal.json"), "w") as f:
+            f.write("[]")
+        self.assertIs(mbx.parse(self.delivery([attach("sticker.png", PNG)]))["sticker_matches_proposal"], False)
         # no sticker in this delivery, even though an earlier one left a file behind
         none = mbx.parse(self.delivery([attach("payee-leg.json", b"{}")]))
         self.assertIs(none["sticker_matches_proposal"], False)
