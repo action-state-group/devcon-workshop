@@ -58,6 +58,10 @@ for s in 'in the first person, in at most two short sentences, the sticker, the 
 done
 has "$sim_buyer" 'Then, before you go back to waiting, tell your user in the first person' || fail "the simulated buyer's summary is not before the wait"
 has "$buyer" 'paid by Lightning from your wallet. It arrived and is saved at <the real path>' || fail "lexe buyer prompt lost its closing sentence"
+for s in 'the path `mbx wait` listed for the sticker in `files`' 'It arrived and is saved at <the real path>' 'I can'"'"'t find the sticker file at <that path>.'; do
+  has "$sim_buyer" "$s" || fail "simulated buyer prompt lacks: $s"
+  has "$buyer" "$s" || fail "lexe buyer prompt lacks: $s"
+done
 for s in 'Then start the purchase from' 'Your user asked you to buy from'; do
   has "$lexe" "$s" && fail "seller prompt has the buyer text: $s"
 done

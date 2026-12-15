@@ -48,4 +48,8 @@ for m in 'Then, before you go back to waiting, tell your user in the first perso
   has "$s" "$m" || fail "simulated studio buyer prompt lacks: $m"
   has "$l" "$m" && fail "lexe studio buyer prompt has simulated wording: $m"
 done
+for mk in 'the path `mbx wait` listed for the sticker in `files`' 'It arrived and is saved at <the real path>' 'I can'"'"'t find the sticker file at <that path>.'; do
+  has "$s" "$mk" || fail "simulated studio buyer prompt lacks: $mk"
+  has "$l" "$mk" || fail "lexe studio buyer prompt lacks: $mk"
+done
 echo "ok   studio.yaml renders in both modes with the trader protocol and the Studio section"
