@@ -4,6 +4,7 @@
 # offer -> buyer's agreement -> seller's agreement -> pay check -> payer leg -> payee leg -> delivery. Fails if a sealed record
 # names a mainnet network, if a tampered offer is agreed to, or if the payment can leave twice.
 # Run inside the image: docker run --rm IMAGE /opt/devcon8/tests/sim-payment.sh
+# shellcheck disable=SC2016  # the dollar signs of the deals lines are literal text
 set -euo pipefail
 D=/opt/devcon8
 T=$(mktemp -d /tmp/sp-XXXXXX); mkdir "$T/seller" "$T/buyer"
@@ -138,4 +139,8 @@ as buyer dealv1 agree-buyer conv-3 "$T/seller/deals/conv-3/outgoing/offer.sent.j
 [ "$(as buyer pay-x402 ref conv-3)" != "$ref" ] || fail "two conversations share one payment reference"
 # A valid record of another deal is not kept for this conversation: conv-1's seller agreement is refused in conv-3.
 if as buyer dealv1 keep conv-3 "$T/seller/deals/conv-1/outgoing/seller-agreement.json" >/dev/null 2>&1; then fail "a record of another deal was kept for conv-3"; fi
+# "Show my deals" is written by `dealv1 list` from the real record (x-deal-v1 deals carry no `say`): both sides name the payment, never an id.
+as seller dealv1 list | grep -qxF 'digital fox sticker: payment of $0.50 received (a simulated payment: no money moved).' || fail "the seller's deals list lacks the received-payment line"
+as buyer dealv1 list | grep -qxF 'digital fox sticker: I paid $0.50 (a simulated payment: no money moved).' || fail "the buyer's deals list lacks the paid line"
+as seller dealv1 list | grep -q 'deal-' && fail "a deals line names a deal id"
 echo "ok   simulated x402 sale on x-deal-v1: offer, both agreements, pay check, payer leg, payee leg, delivery; tampered offers refused; sealed on eip155:84532, no mainnet named"

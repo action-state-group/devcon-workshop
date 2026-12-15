@@ -5,6 +5,7 @@
 #
 #   dealv1 key                                           your deal profile's public key (the buyer sends it with its request)
 #   dealv1 ref <conversation>                            the simulated x402 payment reference for this conversation
+#   dealv1 list                                          "show my deals": one plain line per deal, written from the record
 #   SELLER
 #   dealv1 offer <conversation> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT
 #                                                        seal the offer to that buyer, your admission decision and your intent;
@@ -196,9 +197,25 @@ deliver)
   deal perform --deal "$id" --act deliver --check "$(jq -r .check_id "$dir/commit-check.json")" --observed other --out "$dir/outgoing/perform.json" >/dev/null \
     || die "could not seal the delivery"
   jq -nc '{delivered:true}' ;;
+list) # "show my deals": one plain line per deal. x-deal-v1 deals carry no `say` in `deal list --json` (evidencebook#732), so
+      # the line is written here from the record, never by the model. The payment legs say what was paid, not whether the sticker arrived.
+  [ $# = 0 ] || die "usage: dealv1 list"
+  deal list --json | jq -r '
+    def money: .amount_minor as $m
+      | if .currency == "USD" then "$\($m / 100 | floor).\($m % 100 | tostring | if length < 2 then "0" + . else . end)" else "\($m) msat" end;
+    def sim(l): if l.payment_ref_type == "x402.transaction" then " (a simulated payment: no money moved)" else "" end;
+    if length == 0 then "There are no deals on record yet." else
+      .[] | (.summary.what // "deal") as $item | (.summary.amount | money) as $amt | (.own_legs // []) as $legs
+      | ([$legs[] | select(.leg == "payee" and .status == "settled")] | first) as $got
+      | ([$legs[] | select(.leg == "payer" and .status == "settled")] | first) as $paid
+      | if $got then "\($item): payment of \($amt) received\(sim($got))."
+        elif $paid then "\($item): I paid \($amt)\(sim($paid))."
+        elif (.state == "declined" or .state == "cancelled") then "\($item): called off."
+        else "\($item): offered at \($amt), no payment recorded." end
+    end' ;;
 help|-h|--help) # one line a command: the long header above stays in this file for people, not on an agent's screen
   cat <<'USAGE'
-dealv1 key | ref <conv>
+dealv1 key | ref <conv> | list
 seller: offer <conv> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT | agree-seller <conv> <file> | received <conv> <payer-leg> <amount> <fee> <ref-type> <ref> [network] | check <conv> [--price MINOR CUR] | deliver <conv>
 buyer: agree-buyer <conv> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--max MINOR] [--digest D] | keep <conv> <file>
 USAGE

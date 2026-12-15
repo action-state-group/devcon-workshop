@@ -156,11 +156,13 @@ unit_tests() {
   sc=$(shellcheck_bin)
   "$al" -shellcheck="$sc" .github/workflows/*.yml
   step "shellcheck $SHELLCHECK_VERSION"
-  "$sc" -x -e SC1091 bin/devcon8 bin/devcon8-entry lib/*.sh agent/bin/pay-x402 agent/bin/dealv1 tests/smoke.sh tests/goose-approve.sh tests/goose-cancel.sh tests/sim-payment.sh tests/s08-ci.sh tests/test_wallet.sh tests/mbx-net.sh tests/test_nanda.sh tests/test_nanda_offer.sh tests/test_offer_gate.sh tests/test_trade_protocol.sh tests/test_devcon8_text.sh tests/test_seller_line.sh tests/sim-buyer.sh tests/sim-lightning.sh tests/recipe-prompt.sh build/fetch.sh build/capsulectl.sh build/usb.sh scripts/check.sh .github/scripts/report-failure.sh
+  "$sc" -x -e SC1091 bin/devcon8 bin/devcon8-entry lib/*.sh agent/bin/pay-x402 agent/bin/dealv1 tests/smoke.sh tests/goose-approve.sh tests/goose-cancel.sh tests/sim-payment.sh tests/s08-ci.sh tests/test_wallet.sh tests/mbx-net.sh tests/test_nanda.sh tests/test_nanda_offer.sh tests/test_offer_gate.sh tests/test_trade_protocol.sh tests/test_devcon8_text.sh tests/test_seller_line.sh tests/test_dealv1_list.sh tests/sim-buyer.sh tests/sim-lightning.sh tests/recipe-prompt.sh build/fetch.sh build/capsulectl.sh build/usb.sh scripts/check.sh .github/scripts/report-failure.sh
   step "mbx unit tests"
   python3 -I tests/test_mbx.py
   step "offers unit tests (fake NANDA Index, catalog and mailbox; no send before the user picks)"
   python3 -I tests/test_offers.py
+  step "dealv1 list writes the show-my-deals lines from the record (fake capsulectl, one deal a row)"
+  bash tests/test_dealv1_list.sh
   step "context-reading.py sums the prompt tokens of a mid-turn Claude Code transcript"
   python3 -I tests/test_context_reading.py
   step "lightning unit tests (fake wallet API, no money moves)"
