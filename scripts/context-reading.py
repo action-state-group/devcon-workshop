@@ -30,7 +30,9 @@ for line in open(files[-1]):
     if not isinstance(msg, dict) or m.get("isSidechain"):
         continue
     body = msg.get("content")
-    if m.get("type") == "user" and not m.get("isMeta"):  # Claude Code's own bookkeeping lines are not a new turn
+    # A turn starts only at a person's own message. Claude Code also writes user-typed lines of its own (isMeta,
+    # isCompactSummary, isVisibleInTranscriptOnly, ...): any flag named is* that is true says it is not the person's.
+    if m.get("type") == "user" and not any(v is True for k, v in m.items() if k.startswith("is")):
         blocks = body if isinstance(body, list) else [{"type": "text", "text": str(body)}]
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             turns.append([])

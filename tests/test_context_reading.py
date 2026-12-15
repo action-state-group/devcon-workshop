@@ -42,18 +42,20 @@ class T(unittest.TestCase):
             self.assertIn("<- I sold it.", r.stdout)
             self.assertIn("turn 2 total: 335 prompt tokens", r.stdout)  # a new user message restarts the sum
 
-    def test_a_meta_user_line_inside_a_turn_does_not_restart_the_sum(self):
+    def test_claude_codes_own_user_lines_inside_a_turn_do_not_restart_the_sum(self):
         with tempfile.TemporaryDirectory() as h:
             d = pathlib.Path(h, ".claude", "projects", "p")
             d.mkdir(parents=True)
             rows = [json.dumps({"type": "user", "message": {"content": "go"}}),
                     line("a", {"type": "text", "text": "x"}, 100),
                     json.dumps({"type": "user", "isMeta": True, "message": {"content": "<system-reminder>..."}}),
-                    line("b", {"type": "text", "text": "y"}, 200)]
+                    line("b", {"type": "text", "text": "y"}, 200),
+                    json.dumps({"type": "user", "isCompactSummary": True, "isVisibleInTranscriptOnly": True, "message": {"content": "summary"}}),
+                    line("c", {"type": "text", "text": "z"}, 300)]
             (d / "s.jsonl").write_text("\n".join(rows))
             r = run(h)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("turn 1 total: 510 prompt tokens", r.stdout)  # 205 + 305 in one turn
+            self.assertIn("turn 1 total: 915 prompt tokens", r.stdout)  # 205 + 305 + 405 in one turn
             self.assertNotIn("turn 2", r.stdout)
 
     def test_no_transcript_or_no_usage_is_an_error(self):
