@@ -514,8 +514,8 @@ def parse(m):
             # The pay commands refuse any mismatch in this file, with or without an offer the user picked.
             chk = dict(chk or {}, digests="verified" if same else "mismatch")
         if chk:
-            # The model sees the labels; the keys and digest `card open` checks against stay in the file.
-            out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_")}
+            # The model sees the labels (the digest verdict stays in the file the pay commands read; `same_as_first_proposal` is its word for it); the keys and digest `card open` checks against stay in the file.
+            out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_") and k != "digests"}
             # `pay-x402` and `lightning pay` read this: they refuse a mismatch, a card not yet opened, and any other amount.
             save_json(os.path.join(DEALS, conv, "offer-check.json"), chk)
     if kind == "delivery":

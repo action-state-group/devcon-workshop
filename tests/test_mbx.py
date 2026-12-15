@@ -367,10 +367,12 @@ class Mbx(unittest.TestCase):
         c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
         mbx.parse(self.msg("proposal", c))
         out = mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))
-        self.assertEqual(out["offer_check"]["digests"], "mismatch")
+        self.assertNotIn("digests", out["offer_check"])  # the model never reads the label out
         with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
             self.assertEqual(json.load(f)["digests"], "mismatch")
-        self.assertEqual(mbx.parse(self.msg("proposal", dict(c)))["offer_check"]["digests"], "verified")
+        self.assertNotIn("digests", mbx.parse(self.msg("proposal", dict(c)))["offer_check"])
+        with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+            self.assertEqual(json.load(f)["digests"], "verified")
         # with no offer picked at all, the pay commands still get the mismatch
         os.unlink(os.path.join(mbx.STATE, "picks.json"))
         out = mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))
