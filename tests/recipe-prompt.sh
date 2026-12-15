@@ -31,8 +31,11 @@ for s in 'payment is REAL' 'lightning invoice <conversation>' 'lightning receive
   has "$sim" "$s" && fail "simulated prompt has lexe text: $s"
 done
 # Prices and receipts are in msat in a lexe run (currency BTC: price_minor counts millisatoshi), in USD cents otherwise.
-for s in 'price_msat' '"currency": "BTC"' 'Sell my digital fox sticker for PRICE msat' 'MAX msat at most' '`price_minor` equals `price_msat`'; do
+for s in 'price_msat' '"currency": "BTC"' 'Sell my digital fox sticker for PRICE msat'; do
   has "$lexe" "$s" || fail "lexe prompt lacks: $s"
+done
+for s in 'MAX msat at most' '`price_minor` equals `price_msat`'; do  # the buyer's side: a seller-only run carries no buyer text
+  has "$buyer" "$s" || fail "lexe buyer prompt lacks: $s"
 done
 for s in '50 cents' 'price_cents' '"currency": "USD"'; do
   has "$lexe" "$s" && fail "lexe prompt still states USD cents: $s"
@@ -52,6 +55,11 @@ for s in '--rail simulated' '"recourse": {"rail": "simulated"'; do has "$sim_buy
 for s in '--rail x402' '"rail": "x402"'; do has "$sim_buyer" "$s" && fail "simulated buyer prompt still names x402 as the rail: $s"; done
 # A seller's turn re-reads its prompt and everything it read on every model call (devcon-workshop#147): a seller-only run reads only the deal
 # skill's rules, carries no buyer text, and stays under a size ceiling; a buyer run keeps the purchase steps.
+# The extraction the seller is told to run works on the image's skill and holds what binds every step; the purchase file is readable.
+rules=$(awk '/^## Rules \(never break these\)/,/^## Setup/' "$D/agent/skills/deal/SKILL.md")
+case $rules in *'## Rules (never break these)'*'## Points of no return'*) ;; *) fail "the Rules extraction lacks Rules or Points of no return" ;; esac
+[ "${#rules}" -gt 5000 ] || fail "the Rules extraction is only ${#rules} characters"
+[ -r "$D/agent/skills/deal/references/purchase.md" ] || fail "references/purchase.md is not readable"
 for who in "$sim" "$lexe"; do
   has "$who" "awk '/^## Rules" || fail "a seller prompt does not read only the deal skill's rules"
   has "$who" 'read no more of the skill' || fail "a seller prompt lets the agent read the whole deal skill"
