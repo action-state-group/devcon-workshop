@@ -31,7 +31,7 @@ the sticker arrived; the seller delivers it in a new request that names the purc
 
 Exit codes: 2 a bad command or argument, 3 nothing came in time (`wait`), 4 the mailbox gave no answer (a message may or may not have been sent), 1 any other refusal.
 """
-import base64, fcntl, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
+import base64, fcntl, hashlib, http.client, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 
 BASE = os.environ.get("MBX_BASE", "https://connectors-production-9b5a.up.railway.app")
 INDEX = "https://api.nandaindex.org/api/v1"
@@ -142,21 +142,26 @@ def request(method, url, data=None, auth=True):
 def call(method, url, body=None, auth=True, missing_ok=False):
     data = json.dumps(body).encode() if body is not None else None
     req = request(method, url, data, auth)
+    path = urllib.parse.urlsplit(url).path
+    # Exit 4 means "the outcome is open": the request may have been taken. A seller reads exits 1 and 2 as "not sent",
+    # so every failure after the request left (no answer, a cut or unreadable answer, a 5xx) is 4.
+    open_end = f"{method} {path}: no usable answer from the mailbox; it may or may not have gone through"
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read() or b"{}")
+            out = json.loads(r.read() or b"{}")
+        if not isinstance(out, dict):
+            die(open_end, 4)
+        return out
     except urllib.error.HTTPError as e:
         if missing_ok and e.code == 404:
             return {}
-        detail = e.read()[:300].decode("utf-8", "replace")
-        # A gateway error after the request was taken (502, 504) leaves the outcome open, like no answer at all.
-        die(f"{method} {urllib.parse.urlsplit(url).path}: HTTP {e.code} {SAFE.sub('', detail)}", 4 if e.code >= 500 else 1)
-    except ValueError:
-        die(f"{method} {urllib.parse.urlsplit(url).path}: the mailbox's answer was not readable; it may or may not have gone through", 4)
-    except (urllib.error.URLError, OSError) as e:
-        # No answer (the 30 s timeout, a dropped connection): a POST may have gone through anyway, so exit 4 says
-        # "outcome unknown", which the recipe's seller must not report as "not sent".
-        die(f"{method} {urllib.parse.urlsplit(url).path}: no answer from the mailbox ({SAFE.sub('', str(getattr(e, 'reason', e)))[:80]}); "
+        try:
+            detail = e.read()[:300].decode("utf-8", "replace")
+        except (OSError, http.client.HTTPException):
+            detail = ""
+        die(f"{method} {path}: HTTP {e.code} {SAFE.sub('', detail)}", 4 if e.code >= 500 else 1)
+    except (ValueError, OSError, http.client.HTTPException) as e:  # URLError, a timeout, a cut body (IncompleteRead), bad JSON
+        die(f"{method} {path}: no usable answer from the mailbox ({SAFE.sub('', str(getattr(e, 'reason', e)))[:80]}); "
             "it may or may not have gone through", 4)
 
 

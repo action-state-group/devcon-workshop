@@ -71,5 +71,5 @@ as buyer reply "$conv2" accept "Paid." "{\"proposalId\":\"$p2\",\"deal_id\":\"de
 if as seller deliver "$conv2" deal-1 "Your fox sticker." --attach "$T/nope/sticker.png" --attach "$T/payee-leg.json" >/dev/null 2>&1; then fail "a delivery of a missing file went out"; fi
 as seller reply "$conv2" cancel "the sticker was not sent" >/dev/null
 c=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.conversation+" "+.you_are' <<<"$c")" = "cancel $conv2 buyer" ] || fail "the buyer was not told the delivery failed: $c"
-if as buyer wait 1 >/dev/null 2>&1; then fail "a delivery message reached the buyer after the failed delivery"; fi
+as buyer wait 1 >/dev/null 2>&1 && rc=0 || rc=$?; [ "$rc" = 3 ] || fail "after the failed delivery the buyer's wait should time out (exit 3), not return a message or fail otherwise: exit $rc"
 echo "ok   trade protocol: request with the deal key, offer, both agreements, paid accept with the payer leg, delivery with the payee leg, the buyer's confirm (seller may not confirm), a missing delivery file is one plain line, a failed delivery reaches the buyer as a cancel"
