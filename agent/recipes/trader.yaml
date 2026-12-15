@@ -71,7 +71,8 @@ prompt: |
   the approval you sealed for it does, as the skill says:
   - `"verdict": "pass"` (`"proceed": true`): the check itself is the authority; act and note it.
   - `"verdict": "pause"`: show the user `approval_text` exactly, save it to a file, end it with exactly
-    this line: "Should I go ahead? If you say no, I'll hold the order.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
+    this line: for a pay check "Should I go ahead and pay <the amount as the card words it>? If you say no, I'll hold the order.",
+    for a delivery check "Should I go ahead and send it? If you say no, I'll hold the order.", then STOP and wait for their answer. Seal it in their own words: `deal note --kind approval --check <id>
     --choice proceed --said "<their words>" --shown-card <file>` when they agree, `--choice hold`
     otherwise; act only if that returns `"proceed": true`.
   - `"verdict": "deny"`: do not act; show the user the text.
@@ -233,7 +234,7 @@ prompt: |
   the path `mbx wait` listed for the sticker in `files` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say
   "I can't find the sticker file at <that path>." instead. Example: "I bought one digital fox sticker for $0.50 (a simulated payment: no money moved). It arrived and is saved at ~/deals/<real folder>/sticker.png."
   Claim nothing more about the outcome. That line is your one finished-deal line for a purchase.{% endif %}
-  If a `kind: cancel` arrives instead of the delivery for a purchase you have paid, the seller could not deliver: tell your user exactly: "I paid <the amount, worded as above>, but the seller could not send the sticker, so nothing arrived."
+  If a `kind: cancel` arrives instead of the delivery for a purchase you have paid, the seller could not deliver: tell your user exactly: "I paid <the amount, worded as above>, but the sticker has not arrived: the seller said it could not send it."
   Send no confirm, then go back to `mbx wait`.
 
   Keep going: call `mbx wait` again and again (it waits up to 240 s a call; exit 3 just means nothing
