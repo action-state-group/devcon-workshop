@@ -429,20 +429,24 @@ def first_snapshot(conv):
         return None
     ok = (isinstance(v, dict) and set(v) == {"content_digest", "offer_digest", "price"}
           and all(isinstance(v[k], str) and HEX64.match(v[k]) for k in ("content_digest", "offer_digest"))
-          and (v["price"] is None or (isinstance(v["price"], int) and not isinstance(v["price"], bool))))
+          and (v["price"] is None or (isinstance(v["price"], dict) and set(v["price"]) == {"unit", "amount"}
+                                      and v["price"]["unit"] in ("msat", "usd_cent")
+                                      and isinstance(v["price"]["amount"], int) and not isinstance(v["price"]["amount"], bool))))
     return v if ok else None
 
 
 def first_proposal(conv, c):
     """The first proposal's content_digest and offer_digest, kept write-once; True when this proposal says the
-    same, False when it differs, None for the first one (or one that names no digest). It keeps the price too, so a
-    later proposal cannot ask for more."""
+    same, False when it differs, None for the first one, "incomplete" for a first one with no digest (or two prices),
+    which is nothing to compare later ones with and nothing to pay. It keeps the price and its unit too, so a later
+    proposal cannot ask for more or in another currency."""
     mine = {k: c.get(k) for k in ("content_digest", "offer_digest")}
-    mine["price"] = c.get("price_cents", c.get("price_msat"))
+    prices = [(u, c[k]) for k, u in (("price_cents", "usd_cent"), ("price_msat", "msat")) if k in c]
+    mine["price"] = {"unit": prices[0][0], "amount": prices[0][1]} if len(prices) == 1 else None
     d = os.path.join(DEALS, conv)
     p = os.path.join(d, "first-proposal.json")
-    if not all(mine.get(k) for k in ("content_digest", "offer_digest")):
-        return False if os.path.exists(p) else None  # a later proposal that drops a digest is not the first one
+    if len(prices) > 1 or not all(mine.get(k) for k in ("content_digest", "offer_digest")):
+        return False if os.path.exists(p) else "incomplete"  # a later proposal that drops one is not the first one
     os.makedirs(d, mode=0o700, exist_ok=True)
     tmp = p + "." + uuid.uuid4().hex
     with open(tmp, "w") as f:
@@ -516,7 +520,7 @@ def parse(m):
         chk = offer_check(bought[conv], out["constraints"], saved, conv)
         if same is not None:
             # The pay commands refuse any mismatch in this file, with or without an offer the user picked.
-            chk = dict(chk or {}, digests="verified" if same is True else "mismatch")
+            chk = dict(chk or {}, digests="verified" if same is True else "mismatch")  # also "incomplete": nothing to pay
         if chk:
                         # Only what needs the model: a mismatch (a changed digest has its own word, same_as_first_proposal) and the History
             # label; the passing labels stay in the file, so there is nothing for it to read out.

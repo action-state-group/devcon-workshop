@@ -359,6 +359,26 @@ class Mbx(unittest.TestCase):
             f.write("{")
         self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], False)
 
+    def test_a_first_proposal_without_digests_or_with_two_prices_blocks_payment_and_agreement(self):
+        self.bought()
+        for n, c in enumerate(({"deal_id": "d1", "price_cents": 50},
+                               {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50, "price_msat": 50})):
+            out = mbx.parse(self.msg("proposal", c, conv="conv_1"))
+            self.assertEqual(out["offer_check"], {"mismatch": ["digests"]}, c)
+            with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+                self.assertEqual(json.load(f)["digests"], "mismatch")
+            self.assertFalse(os.path.exists(os.path.join(mbx.DEALS, "conv_1", "first-proposal.json")))  # no baseline from it
+        # a complete later proposal does not become the baseline after an incomplete first one... it IS the first complete one
+        good = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        self.assertNotIn("offer_check", mbx.parse(self.msg("proposal", good)))
+
+    def test_price_unit_is_part_of_the_baseline(self):
+        self.bought()
+        c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        mbx.parse(self.msg("proposal", c))
+        other = {k: v for k, v in c.items() if k != "price_cents"}
+        self.assertIs(mbx.parse(self.msg("proposal", dict(other, price_msat=50)))["same_as_first_proposal"], False)
+
     def test_later_proposal_cannot_ask_for_more(self):
         self.bought()
         c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
@@ -531,7 +551,7 @@ class Mbx(unittest.TestCase):
         files = []
         if staple_key is not None:
             files = [attach("history-staple.json", json.dumps({"staple": {"reply": {"responder": staple_key}}}).encode())]
-        msg["constraints"] = dict(constraints, files=files)
+        msg["constraints"] = dict({"content_digest": "ab" * 32, "offer_digest": "cd" * 32}, **constraints, files=files)
         out = mbx.parse(msg)
         # The printed `offer_check` is short on purpose (see test_offer_check_prints_only_what_needs_the_model); these tests read
         # the full labels from the file the pay commands read.
@@ -541,7 +561,9 @@ class Mbx(unittest.TestCase):
         except FileNotFoundError:
             return out
         out["shown_offer_check"] = out.get("offer_check")
-        out["offer_check"] = {k: v for k, v in labels.items() if not k.startswith("history_") and k != "digests"}
+        full = {k: v for k, v in labels.items() if not k.startswith("history_") and k != "digests"}
+        if full:  # no offer picked: the file holds only the digest verdict, and nothing is printed
+            out["offer_check"] = full
         return out
 
     LN = {"item": "digital fox sticker", "currency": "BTC", "price_minor": 400, "rail": "lightning",

@@ -45,6 +45,12 @@ for pair in "USD lightning" "BTC simulated"; do
 done
 refused seller dealv1 agree-buyer conv-bad "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated || fail "an offer addressed to the buyer was taken by another key"
 [ ! -e "$T/buyer/deals/conv-bad/deal.json" ] || fail "a refused offer left a deal behind"
+# A proposal `mbx wait` marked as not matching (a changed or missing digest, a price or rail that differs) is not agreed either,
+# even though the offer file itself is exactly the one asked for.
+mkdir -p "$T/buyer/deals/conv-mm"; echo '{"digests":"mismatch"}' >"$T/buyer/deals/conv-mm/offer-check.json"
+if err=$(as buyer dealv1 agree-buyer conv-mm "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated 2>&1 >/dev/null); then fail "the buyer agreed to a proposal marked as not matching"; fi
+grep -q "does not match the offer your user picked" <<<"$err" || fail "a proposal marked as not matching was refused for another reason: $err"
+[ ! -e "$T/buyer/deals/conv-mm/deal.json" ] || fail "a refused proposal left a deal behind"
 
 as buyer dealv1 agree-buyer conv-1 "$T/offer.sent.json" 50 USD --verbatim "$BUYER_SAYS" --shop "$SHOP" --rail simulated --digest "$offer" > "$T/bagree.json"
 id=$(jq -r .deal_id "$T/bagree.json"); [ "$id" = "$(jq -r .deal_id "$T/offered.json")" ] || fail "the two sides name different deals"

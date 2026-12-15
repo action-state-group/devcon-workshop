@@ -25,7 +25,8 @@ for bad in "" '{}' "{\"deal_key\":\"$KEY\n\"}" "{\"deal_key\":\"$(tr a-f A-F <<<
   if [ -z "$bad" ]; then
     set +e; err=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." 2>&1 >/dev/null); rc=$?; set -e
     [ "$rc" = 2 ] || fail "mbx send without a key exited $rc, not 2"
-    [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ] && grep -q "^mbx: usage: mbx send" <<<"$err" || fail "mbx send without a key is not one plain line: $err"
+    [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ] || fail "mbx send without a key is not one line: $err"
+    grep -q "^mbx: usage: mbx send" <<<"$err" || fail "mbx send without a key does not say how to send: $err"
   else ! as buyer send shop@agentboxnanda.org "One fox sticker, please." "$bad" 2>/dev/null || fail "mbx send took a bad key: $bad"; fi
 done
 conv=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\"}" | jq -r .conversation)
