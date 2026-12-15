@@ -198,21 +198,49 @@ deliver)
     || die "could not seal the delivery"
   jq -nc '{delivered:true}' ;;
 list) # "show my deals": one plain line per deal. x-deal-v1 deals carry no `say` in `deal list --json` (evidencebook#732), so
-      # the line is written here from the record, never by the model. The payment legs say what was paid, not whether the sticker arrived.
+      # the line is written here from the record, never by the model; an older deal that has a `say` keeps it. The payment legs say what
+      # was paid, not whether the sticker arrived. The listing is read whole first: a failed listing prints no line at all.
   [ $# = 0 ] || die "usage: dealv1 list"
-  deal list --json | jq -r '
-    def money: .amount_minor as $m
-      | if .currency == "USD" then "$\($m / 100 | floor).\($m % 100 | tostring | if length < 2 then "0" + . else . end)" else "\($m) msat" end;
-    def sim(l): if l.payment_ref_type == "x402.transaction" then " (a simulated payment: no money moved)" else "" end;
-    if length == 0 then "There are no deals on record yet." else
-      .[] | (.summary.what // "deal") as $item | (.summary.amount | money) as $amt | (.own_legs // []) as $legs
-      | ([$legs[] | select(.leg == "payee" and .status == "settled")] | first) as $got
-      | ([$legs[] | select(.leg == "payer" and .status == "settled")] | first) as $paid
-      | if $got then "\($item): payment of \($amt) received\(sim($got))."
-        elif $paid then "\($item): I paid \($amt)\(sim($paid))."
-        elif (.state == "declined" or .state == "cancelled") then "\($item): called off."
-        else "\($item): offered at \($amt), no payment recorded." end
-    end' ;;
+  listing=$(deal list --json) || die "could not read your deals"
+  # shellcheck disable=SC2016  # the Python program is literal text: nothing in it is for the shell
+  printf '%s' "$listing" | python3 -I -c '
+import json, sys
+try:
+    deals = json.load(sys.stdin)
+except ValueError:
+    deals = None
+if not isinstance(deals, list) or not all(isinstance(d, dict) for d in deals):
+    sys.exit("dealv1: the deal list is not a list of deals")
+def money(a):
+    m = a.get("amount_minor") if isinstance(a, dict) else None
+    if isinstance(m, bool) or not isinstance(m, int) or m < 0:
+        return None
+    return f"${m // 100}.{m % 100:02d}" if a.get("currency") == "USD" else f"{m} msat"
+def leg(legs, kind):
+    return next((l for l in legs if isinstance(l, dict) and l.get("leg") == kind and l.get("status") == "settled"), None)
+def sim(l):
+    return " (a simulated payment: no money moved)" if l.get("payment_ref_type") == "x402.transaction" else ""
+if not deals:
+    print("There are no deals on record yet.")
+for d in deals:
+    say = d.get("say")
+    if isinstance(say, str) and say.strip():
+        print(" ".join(say.split()))
+        continue
+    summ = d.get("summary") if isinstance(d.get("summary"), dict) else {}
+    item = summ.get("what") if isinstance(summ.get("what"), str) and summ.get("what") else "deal"
+    amt = money(summ.get("amount"))
+    legs = d.get("own_legs") if isinstance(d.get("own_legs"), list) else []
+    got, paid = leg(legs, "payee"), leg(legs, "payer")
+    if got:
+        print(f"{item}: payment of {amt} received{sim(got)}." if amt else f"{item}: payment received{sim(got)}.")
+    elif paid:
+        print(f"{item}: I paid {amt}{sim(paid)}." if amt else f"{item}: I paid{sim(paid)}.")
+    elif d.get("state") in ("declined", "cancelled"):
+        print(f"{item}: called off.")
+    else:
+        print(f"{item}: offered at {amt}, no payment recorded." if amt else f"{item}: offered, no payment recorded.")
+' ;;
 help|-h|--help) # one line a command: the long header above stays in this file for people, not on an agent's screen
   cat <<'USAGE'
 dealv1 key | ref <conv> | list
