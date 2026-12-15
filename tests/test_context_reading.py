@@ -22,19 +22,25 @@ def line(mid, blk, cache):
 
 
 class T(unittest.TestCase):
-    def test_sums_once_per_call_and_marks_the_sale(self):
+    def test_sums_once_per_call_per_turn_and_marks_the_sale(self):
         with tempfile.TemporaryDirectory() as h:
             d = pathlib.Path(h, ".claude", "projects", "p")
             d.mkdir(parents=True)
-            rows = []
+            user = json.dumps({"type": "user", "message": {"content": "go"}})
+            result = json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]}})
+            rows = [user]
             for i in range(3):
-                rows += [line(f"m{i}", {"type": "text", "text": "I sold it." if i == 2 else "x"}, 1000 * (i + 1)), line(f"m{i}", {"type": "tool_use", "id": "t"}, 1000 * (i + 1)), "not json"]
+                # the call's text is on a later line than its first (thinking) block, as Claude Code writes it
+                rows += [line(f"m{i}", {"type": "thinking", "thinking": "..."}, 1000 * (i + 1)),
+                         line(f"m{i}", {"type": "text", "text": "I sold it." if i == 2 else "x"}, 1000 * (i + 1)),
+                         line(f"m{i}", {"type": "tool_use", "id": "t"}, 1000 * (i + 1)), result, "not json"]
+            rows += [json.dumps({"type": "user", "message": {"content": "next"}}), line("m9", {"type": "text", "text": "ok"}, 230)]
             (d / "s.jsonl").write_text("\n".join(rows))
             r = run(h)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("3 model calls, 6315 prompt tokens", r.stdout)
-            self.assertIn("running sum      6315", r.stdout)
+            self.assertIn("turn 1 total: 6315 prompt tokens", r.stdout)  # 3 calls, each counted once
             self.assertIn("<- I sold it.", r.stdout)
+            self.assertIn("turn 2 total: 335 prompt tokens", r.stdout)  # a new user message restarts the sum
 
     def test_no_transcript_or_no_usage_is_an_error(self):
         with tempfile.TemporaryDirectory() as h:
