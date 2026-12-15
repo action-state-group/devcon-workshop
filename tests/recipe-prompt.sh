@@ -56,12 +56,13 @@ for s in '--rail x402' '"rail": "x402"'; do has "$sim_buyer" "$s" && fail "simul
 # A seller's turn re-reads its prompt and everything it read on every model call (devcon-workshop#147): a seller-only run reads only the deal
 # skill's rules, carries no buyer text, and stays under a size ceiling; a buyer run keeps the purchase steps.
 # The extraction the seller is told to run works on the image's skill and holds what binds every step; the purchase file is readable.
-rules=$(awk '/^## Rules \(never break these\)/,/^## Setup/' "$D/agent/skills/deal/SKILL.md")
-case $rules in *'## Rules (never break these)'*'## Points of no return'*) ;; *) fail "the Rules extraction lacks Rules or Points of no return" ;; esac
-[ "${#rules}" -gt 5000 ] || fail "the Rules extraction is only ${#rules} characters"
+rules=$(awk '/^## What you say/,/^## Setup/' "$D/agent/skills/deal/SKILL.md")
+case $rules in *'## What you say'*'## Rules (never break these)'*'## Points of no return'*) ;; *) fail "the extraction lacks What you say, Rules or Points of no return" ;; esac
+[ "${#rules}" -gt 5000 ] || fail "the skill extraction is only ${#rules} characters"
 [ -r "$D/agent/skills/deal/references/purchase.md" ] || fail "references/purchase.md is not readable"
 for who in "$sim" "$lexe"; do
-  has "$who" "awk '/^## Rules" || fail "a seller prompt does not read only the deal skill's rules"
+  has "$who" "awk '/^## What you say" || fail "a seller prompt does not read only the deal skill's rules"
+  has "$who" 'This run only sells. To buy, start a new run with the seller'"'"'s address.' || fail "a seller-only prompt lacks the sentence for a user who asks to buy"
   has "$who" 'read no more of the skill' || fail "a seller prompt lets the agent read the whole deal skill"
   for s in 'AS THE BUYER' 'FINDING A SHOP' '`offers`: finds offers'; do has "$who" "$s" && fail "a seller-only prompt carries buyer text: $s"; done
   [ "${#who}" -le 19000 ] || fail "a seller prompt is ${#who} characters, over the 19000 ceiling (every model call re-reads it)"

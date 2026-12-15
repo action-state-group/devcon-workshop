@@ -35,8 +35,8 @@ prompt: |
   tool enforces those caps; never try to change them, and never run `mesh-llm wallet`, call the wallet's local API or read its key yourself.{% else %}
   No money moves: the payment is a simulated x402 payment on a test network.{% endif %}
 
-  Read the deal skill's rules first, and only those: `awk '/^## Rules \(never break these\)/,/^## Setup/' /opt/devcon8/agent/skills/deal/SKILL.md`
-  (one command; the whole file is long and every model call re-reads whatever you read).{% if buy_from or want %} For the purchase also open `/opt/devcon8/agent/skills/deal/references/purchase.md` and follow it.{% else %} The steps of a sale are below: read no more of the skill.{% endif %} The deal is an x-deal-v1 deal (an offer, each side's agreement, the payment legs), run the final
+  Read the deal skill's rules first, and only those: `awk '/^## What you say/,/^## Setup/' /opt/devcon8/agent/skills/deal/SKILL.md`
+  (one command; the whole file is long and every model call re-reads whatever you read).{% if buy_from or want %} For the purchase also open `/opt/devcon8/agent/skills/deal/references/purchase.md` and follow it.{% else %} The steps of a sale are below: read no more of the skill. If your user asks to buy, say exactly: "This run only sells. To buy, start a new run with the seller's address."{% endif %} The deal is an x-deal-v1 deal (an offer, each side's agreement, the payment legs), run the final
   review (`deal check`) before every act, and seal each step. `dealv1` does the offer and agreement steps for you.
   One conversation is one deal.
 
