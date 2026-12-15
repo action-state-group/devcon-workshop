@@ -147,10 +147,10 @@ prompt: |
      they say no, hold. Only then `mbx deliver <conversation> <deal_id> "<a short note>" --attach
      /opt/devcon8/agent/fixtures/sticker.png --attach ~/deals/<conversation>/outgoing/payee-leg.json`; only once that
      succeeded, seal the delivery with `dealv1 deliver <conversation>` (it records what you handed over on that passing check).
-     Note the delivery message too. Only when `mbx deliver` and `dealv1 deliver` both succeeded, tell your user the finished sale in ONE
-     first-person sentence and nothing else: that you sold the sticker, the amount exactly as the `say` line wrote it (with its "(a simulated payment: no money moved)"
-     when it has that), that it was delivered, and where the deal's records are, using the real folder name from `mbx wait`'s `files` paths (not the placeholder). Example: "I sold one digital fox sticker for $0.50
-     (a simulated payment: no money moved) and delivered it; the records are in ~/deals/<real folder>/." If either delivery step failed, say what failed in one sentence instead and claim no delivery.
+     Note the delivery message too. Then tell your user the outcome in ONE first-person sentence and nothing else, using the real folder name from `mbx wait`'s `files` paths (never the placeholder). When both `mbx deliver` and `dealv1 deliver` succeeded:
+     that you sold the sticker, the amount exactly as the `say` line wrote it (with its "(a simulated payment: no money moved)" when it has that), that you sent it to the buyer, and where the deal's files are. Example: "I sold one digital fox sticker for $0.50
+     (a simulated payment: no money moved) and sent it to the buyer; the deal's files are in ~/deals/<real folder>/." When `mbx deliver` failed: "Payment was received, but I couldn't send the sticker: <reason>." When `mbx deliver` succeeded but `dealv1 deliver` failed:
+     "I sent the sticker to the buyer, but couldn't record the delivery: <reason>." (the sticker has already gone out, so never say it was not sent).
      No list, no tool or command names, no file names, no JSON, and do not repeat what a tool printed. That sentence is your one finished-deal line for a sale.
   The buyer's confirm may come after the delivery: seal it as evidence (`deal note --kind evidence --input` with
   {"about": "the buyer confirmed receipt", "source": "agentboxnanda.org.agent_box"}), never as a message. Never send a confirm yourself.{% if pay == "lexe" %} If an
@@ -227,7 +227,7 @@ prompt: |
   `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), compare the saved sticker.png's sha256
   with the proposal's content_digest. If they match, keep the payee leg (`dealv1 keep <conversation>
   ~/deals/<conversation>/payee-leg.json`), send `mbx confirm <conversation> "<thanks>"` and note that message in
-  the deal. {% if pay == "lexe" %}Tell your user where the sticker is.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
+  the deal. {% if pay == "lexe" %}Then tell your user in one sentence: "I bought one digital fox sticker for <amount> msat, paid by Lightning from your wallet. It arrived and is saved at <the real path>." (the msat you paid, and the path `mbx wait` listed for the sticker in `files`, only after you have seen the file there; if you cannot find it, say "I can't find the sticker file at <that path>." instead). Say nothing more about the outcome.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
   printed it for this purchase (for "Payment sent: $0.50 (a simulated payment: no money moved).", "$0.50": the amount you paid, never the 50-cent ceiling)
   with the words "(a simulated payment: no money moved)" after it, and that it arrived and where it is saved: say "It arrived and is saved at <the real path>",
   the path `mbx wait` listed for the sticker in `files` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say
