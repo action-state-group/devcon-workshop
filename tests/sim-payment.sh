@@ -71,7 +71,8 @@ case $(jq -r .verdict "$T/pay.check.json") in
          [ "$(jq -r .proceed <<<"$r")" = true ] || fail "the approval did not proceed: $r" ;;
   *) jq . "$T/pay.check.json"; fail "pay check: $(jq -r .verdict "$T/pay.check.json")" ;;
 esac
-as buyer pay-x402 conv-1 50 "$DIGEST" "$cid" >/dev/null
+paid=$(as buyer pay-x402 conv-1 50 "$DIGEST" "$cid")
+grep -qF "SIMULATED x402 payment of \$0.50 (" <<<"$paid" || fail "pay-x402 does not word the amount as the pay card does: $paid"
 leg=$T/buyer/deals/conv-1/outgoing/payer-leg.json
 [ -s "$leg" ] || fail "pay-x402 wrote no payer leg"
 if as buyer pay-x402 conv-1 50 "$DIGEST" "$cid" 2>/dev/null; then fail "pay-x402 paid twice in one conversation"; fi
