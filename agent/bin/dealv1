@@ -239,7 +239,7 @@ for d in deals:
     elif d.get("state") in ("declined", "cancelled"):
         print(f"{item}: called off.")
     else:
-        print(f"{item}: offered at {amt}, no payment recorded." if amt else f"{item}: offered, no payment recorded.")
+        print(f"{item}: offered at {amt}, no confirmed payment." if amt else f"{item}: offered, no confirmed payment.")
 ' ;;
 help|-h|--help) # one line a command: the long header above stays in this file for people, not on an agent's screen
   cat <<'USAGE'

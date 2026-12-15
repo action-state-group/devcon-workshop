@@ -24,8 +24,8 @@ want "payee leg settled (Lightning, nothing simulated)" 'digital fox sticker: pa
   "$(deal open BTC 400 '[{"leg":"payee","status":"settled","payment_ref_type":"ln.payment_hash"}]')"
 want "declined" 'digital fox sticker: called off.' "$(deal declined USD 50 null)"
 want "cancelled" 'digital fox sticker: called off.' "$(deal cancelled USD 5 '[]')"
-want "offered, no payment" 'digital fox sticker: offered at $0.50, no payment recorded.' "$(deal offered USD 50 null)"
-want "a pending leg is not a payment" 'digital fox sticker: offered at $0.05, no payment recorded.' \
+want "offered, no payment" 'digital fox sticker: offered at $0.50, no confirmed payment.' "$(deal offered USD 50 null)"
+want "a pending leg is not a payment" 'digital fox sticker: offered at $0.05, no confirmed payment.' \
   "$(deal open USD 5 '[{"leg":"payee","status":"pending","payment_ref_type":"x402.transaction"}]')"
 want "a settled leg wins over a called-off state" 'digital fox sticker: payment of $12.34 received (a simulated payment: no money moved).' \
   "$(deal cancelled USD 1234 '[{"leg":"payee","status":"settled","payment_ref_type":"x402.transaction"}]')"
@@ -37,22 +37,22 @@ printf '[%s,%s]\n' "$(deal offered USD 50 null)" "$(deal declined USD 50 null)" 
 for w in sold delivered 'deal-x' 'next' 'reason'; do list "$T/two.json" | grep -qi "$w" && fail "a deals line says '$w'"; done
 echo "ok   dealv1 list: one line a deal, no id, no sold or delivered"
 
-# An older (v0) deal has a `say` and no own_legs: its own line is kept, not "no payment recorded".
+# An older (v0) deal has a `say` and no own_legs: its own line is kept, not "no confirmed payment".
 want "an older deal keeps its own say" 'Sold the sticker for $0.50 on 3 Dec.' '{"deal_id":"deal-old","state":"open","say":"Sold the sticker  for $0.50 on 3 Dec.","summary":{"what":"digital fox sticker"}}'
 # An offer with no single payment row has no amount: the line says so by leaving it out, not "null msat" or a crash.
-want "no amount, offered" 'digital fox sticker: offered, no payment recorded.' '{"deal_id":"d","state":"offered","summary":{"what":"digital fox sticker"}}'
+want "no amount, offered" 'digital fox sticker: offered, no confirmed payment.' '{"deal_id":"d","state":"offered","summary":{"what":"digital fox sticker"}}'
 want "no amount, cancelled" 'digital fox sticker: called off.' '{"deal_id":"d","state":"cancelled","summary":{"what":"digital fox sticker","amount":{"currency":"USD"}}}'
 want "no amount, payment received" 'digital fox sticker: payment received (a simulated payment: no money moved).' \
   "$(deal open USD 1 '[{"leg":"payee","status":"settled","payment_ref_type":"x402.transaction"}]' | jq -c 'del(.summary.amount)')"
 # Exact integer money: a float would print ...94 here, and 10**312 would overflow it.
-want "a very large amount is exact" 'digital fox sticker: offered at $90071992547409.93, no payment recorded.' "$(deal offered USD 9007199254740993 null)"
+want "a very large amount is exact" 'digital fox sticker: offered at $90071992547409.93, no confirmed payment.' "$(deal offered USD 9007199254740993 null)"
 # Both legs present (a deal this agent was on both sides of in a test): the received payment wins, in either order.
 for legs in '[{"leg":"payee","status":"settled"},{"leg":"payer","status":"settled"}]' '[{"leg":"payer","status":"settled"},{"leg":"payee","status":"settled"}]'; do
   want "payee beats payer ($legs)" 'digital fox sticker: payment of $0.50 received.' "$(deal open USD 50 "$legs")"
 done
 # Several deals: one line each, in the order listed.
 printf '[%s,%s,%s]\n' "$(deal declined USD 50 null)" "$(deal open USD 50 '[{"leg":"payer","status":"settled"}]')" "$(deal offered BTC 400 null)" > "$T/m.json"
-[ "$(list "$T/m.json")" = "$(printf 'digital fox sticker: called off.\ndigital fox sticker: I paid $0.50.\ndigital fox sticker: offered at 400 msat, no payment recorded.')" ] || fail "several deals are not their lines in order"
+[ "$(list "$T/m.json")" = "$(printf 'digital fox sticker: called off.\ndigital fox sticker: I paid $0.50.\ndigital fox sticker: offered at 400 msat, no confirmed payment.')" ] || fail "several deals are not their lines in order"
 echo "ok   dealv1 list: several deals in order"
 # A failed listing, even one that printed `[]` first, prints no "no deals" sentence; neither does a listing that is not a list.
 echo '[]' > "$T/e.json"
