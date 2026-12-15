@@ -42,4 +42,10 @@ has "$s" 'Then start the purchase from' && fail "a Studio search starts a purcha
 s=$(render "$S" simulated shop@agentboxnanda.org)
 has "$s" 'mbx send THE PICKED ADDRESS' && fail "a typed-address Studio buyer prompt names the picked address"
 has "$s" 'mbx send shop@agentboxnanda.org' || fail "the typed-address Studio buyer does not send to its shop"
+# The buyer's one summary line and dollar wording (devcon-workshop#141) reach the Studio prompt too, in simulated mode only.
+s=$(render "$S" simulated shop@agentboxnanda.org); l=$(render "$S" lexe shop@agentboxnanda.org)
+for m in 'Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402` printed it for this purchase' 'never print `<conversation>`' 'That line is your one finished-deal line for a purchase' 'it arrived and is saved at <the real path>' 'if you cannot find it, say it did not arrive instead' 'never convert it and never say cents for a dollar amount'; do
+  has "$s" "$m" || fail "simulated studio buyer prompt lacks: $m"
+  has "$l" "$m" && fail "lexe studio buyer prompt has simulated wording: $m"
+done
 echo "ok   studio.yaml renders in both modes with the trader protocol and the Studio section"

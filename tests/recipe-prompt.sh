@@ -50,6 +50,14 @@ has "$buyer" 'rail: lightning' || fail "lexe buyer prompt lacks the Lightning pa
 sim_buyer=$(render simulated shop@agentboxnanda.org)
 for s in '--rail simulated' '"recourse": {"rail": "simulated"'; do has "$sim_buyer" "$s" || fail "simulated buyer prompt lacks: $s"; done
 for s in '--rail x402' '"rail": "x402"'; do has "$sim_buyer" "$s" && fail "simulated buyer prompt still names x402 as the rail: $s"; done
+# The amount is said as the pay card words it (devcon-workshop#141): dollars from the pay-x402 output, never cents,
+# and a purchase ends with one summary line before the wait. The lexe buyer keeps msat and has none of it.
+for s in 'in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402` printed it for this purchase' 'the amount you paid, never the 50-cent ceiling' 'it arrived and is saved at <the real path>' 'never print `<conversation>`' 'if you cannot find it, say it did not arrive instead' 'That line is your one finished-deal line for a purchase' 'say it exactly as the pay card words it, in the card'"'"'s own currency form ("$0.50"): never convert it and never say cents for a dollar amount'; do
+  has "$sim_buyer" "$s" || fail "simulated buyer prompt lacks: $s"
+  has "$buyer" "$s" && fail "lexe buyer prompt has simulated wording: $s"
+done
+has "$sim_buyer" 'Then, before you go back to waiting, tell your user in the first person' || fail "the simulated buyer's summary is not before the wait"
+has "$buyer" 'Tell your user where the sticker is.' || fail "lexe buyer prompt lost its closing sentence"
 for s in 'Then start the purchase from' 'Your user asked you to buy from'; do
   has "$lexe" "$s" && fail "seller prompt has the buyer text: $s"
 done

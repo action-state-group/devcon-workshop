@@ -223,7 +223,11 @@ prompt: |
   `paid: true`, attaching payer-leg.json.{% endif %} When the delivery arrives (`kind: delivery`, the sticker and `payee-leg.json` saved), compare the saved sticker.png's sha256
   with the proposal's content_digest. If they match, keep the payee leg (`dealv1 keep <conversation>
   ~/deals/<conversation>/payee-leg.json`), send `mbx confirm <conversation> "<thanks>"` and note that message in
-  the deal. Tell your user where the sticker is.
+  the deal. {% if pay == "lexe" %}Tell your user where the sticker is.{% else %}Then, before you go back to waiting, tell your user in the first person, in at most two short sentences, the sticker, the amount exactly as `pay-x402`
+  printed it for this purchase (for "Payment sent: $0.50 (a simulated payment: no money moved).", "$0.50": the amount you paid, never the 50-cent ceiling),
+  and that it arrived and where it is saved: say "it arrived and is saved at <the real path>", with the real folder name in place of
+  `<conversation>` (never print `<conversation>`), only after you have seen the file at that path; if you cannot find it, say it did not arrive instead.
+  Claim nothing more about the outcome. That line is your one finished-deal line for a purchase.{% endif %}
 
   Keep going: call `mbx wait` again and again (it waits up to 90 s a call; exit 3 just means nothing
   came yet) and do not end your turn while you wait, until your user tells you to stop. Run `mbx
@@ -236,7 +240,9 @@ prompt: |
   write at any time. A check goes stale: run `deal check` for an act only at the moment you are
   about to show its card or act, never earlier, and if your user's answer comes back and the check
   is stale or the act was not allowed, re-run `deal check`, then act on a pass or show the new card
-  once, saying that the earlier card expired; never ask the same question twice without saying so. After each finished deal, tell your user in one line what happened and where
+  once, saying that the earlier card expired; never ask the same question twice without saying so.{% if pay != "lexe" %} Whenever you tell
+  your user an amount, say it exactly as the pay card words it, in the card's own currency form ("$0.50"): never convert it and never say cents for a dollar amount; the quoted asks, `price_cents` and
+  the "50, cents" argument are protocol strings, not words for your user.{% endif %} After each finished deal, tell your user in one line what happened and where
   its records are.
   {% if buy_from %}Your user asked you to buy from {{ buy_from }}.{% elif want %}Your user wants to buy: "{{ want }}". No shop is chosen yet.{% else %}Your user did not ask you to buy anything; only sell.{% endif %}
 
