@@ -383,6 +383,9 @@ class Mbx(unittest.TestCase):
         mbx.parse(self.msg("proposal", {"deal_id": "d1", "content_digest": digest, "offer_digest": "cd" * 32}))
         good = mbx.parse(self.delivery([attach("sticker.png", PNG)]))
         self.assertIs(good["sticker_matches_proposal"], True)
+        # (the matching one is still on disk) no sticker in this delivery, even though an earlier one left a file behind
+        none = mbx.parse(self.delivery([attach("payee-leg.json", b"{}")]))
+        self.assertIs(none["sticker_matches_proposal"], False)
         ch = lambda k, d: len(d).to_bytes(4, "big") + k + d + zlib.crc32(k + d).to_bytes(4, "big")
         ihdr = (2).to_bytes(4, "big") * 2 + bytes([8, 6, 0, 0, 0])
         other_png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", ihdr) + ch(b"IDAT", zlib.compress(bytes(18))) + ch(b"IEND", b"")
@@ -393,9 +396,6 @@ class Mbx(unittest.TestCase):
         with open(os.path.join(mbx.DEALS, "conv_1", "first-proposal.json"), "w") as f:
             f.write("[]")
         self.assertIs(mbx.parse(self.delivery([attach("sticker.png", PNG)]))["sticker_matches_proposal"], False)
-        # no sticker in this delivery, even though an earlier one left a file behind
-        none = mbx.parse(self.delivery([attach("payee-leg.json", b"{}")]))
-        self.assertIs(none["sticker_matches_proposal"], False)
         # no first proposal on record: nothing to match
         self.bought("conv_2")
         self.assertIs(mbx.parse(self.delivery([attach("sticker.png", PNG)], conv="conv_2"))["sticker_matches_proposal"], False)
