@@ -85,6 +85,17 @@ for l in "$leg" "$T/seller/deals/conv-1/outgoing/payee-leg.json"; do
   jq -e '[.. | objects | select(has("rail")) | .rail] == ["simulated"]' "$l" >/dev/null || fail "$l is not sealed as simulated"
 done
 if as seller dealv1 deliver conv-1 >/dev/null 2>&1; then fail "the delivery was sealed before any commit check"; fi
+# A commit at a lower price pauses for the user: one short output with the id, the card file and the card, and sealing the answer against
+# that file (which holds only the card) is accepted, so the seller needs no second check and no file of its own.
+set +e; cc=$(as seller dealv1 check conv-1 --price 40 USD 2>/dev/null); crc=$?; set -e
+[ "$crc" != 0 ] || fail "a commit at 40 cents passed: $cc"
+[ "$(jq -r .verdict <<<"$cc")" = pause ] || fail "a commit at 40 cents did not pause: $cc"
+ccid=$(jq -re .check_id <<<"$cc") || fail "the paused check printed no check_id: $cc"
+cfile=$(jq -re .card_file <<<"$cc") || fail "the paused check printed no card_file: $cc"
+[ "$(jq -r .approval_text <<<"$cc")"$'\n' = "$(cat "$cfile")"$'\n' ] || fail "the card file does not hold exactly the card"
+[ "$(wc -l <<<"$cc" | tr -d ' ')" = 1 ] || fail "the paused check printed more than one line"
+r=$(deal seller note --deal "$id" --kind approval --check "$ccid" --choice hold --said "no" --shown-card "$cfile" 2>&1) \
+  || fail "sealing the answer against the card file was refused: $r"
 as seller dealv1 check conv-1 >/dev/null
 as seller dealv1 deliver conv-1 >/dev/null
 as buyer dealv1 keep conv-1 "$T/seller/deals/conv-1/outgoing/payee-leg.json" >/dev/null

@@ -21,6 +21,10 @@ KEY=$(printf 'ab%.0s' $(seq 32))
 # a request names no files, only the buyer's deal key; anything else is refused before it is sent
 if as buyer send shop@agentboxnanda.org "One fox sticker, please." '{"deal_key":"nope"}' 2>/dev/null; then fail "mbx send took a bad deal key"; fi
 if as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\",\"x\":1}" 2>/dev/null; then fail "mbx send took an extra constraint"; fi
+for bad in "" '{}' "{\"deal_key\":\"$KEY\n\"}" "{\"deal_key\":\"${KEY^^}\"}"; do
+  if [ -z "$bad" ]; then ! as buyer send shop@agentboxnanda.org "One fox sticker, please." 2>/dev/null || fail "mbx send took no deal key"
+  else ! as buyer send shop@agentboxnanda.org "One fox sticker, please." "$bad" 2>/dev/null || fail "mbx send took a bad key: $bad"; fi
+done
 conv=$(as buyer send shop@agentboxnanda.org "One fox sticker, please." "{\"deal_key\":\"$KEY\"}" | jq -r .conversation)
 req=$(as seller wait 5); [ "$(jq -r '.kind+" "+.constraints.deal_key' <<<"$req")" = "request $KEY" ] || fail "seller got no request with the buyer's deal key: $req"
 echo '{"agent_input":{"body":{"role":"seller"}}}' > "$T/offer.sent.json"
@@ -38,6 +42,7 @@ acc=$(as seller wait 5); [ "$(jq -r '.kind+" "+(.files|map(split("/")|last)|join
 echo '{"agreement":"seller"}' > "$T/seller-agreement.json"
 prop2=$(as seller reply "$conv" proposal "Agreed, pay now." "{$CONS}" --attach "$T/seller-agreement.json" | jq -r .message_id)
 got=$(as buyer wait 5); [ "$(jq -r '.kind+" "+(.files|map(split("/")|last)|join(","))' <<<"$got")" = "proposal seller-agreement.json" ] || fail "buyer's view of the seller's agreement: $got"
+[ "$(jq -r .same_as_first_proposal <<<"$got")" = true ] || fail "the second proposal does not say it matches the first: $got"
 echo '{"leg":"payer"}' > "$T/payer-leg.json"
 as buyer reply "$conv" accept "Paid." "{\"proposalId\":\"$prop2\",\"deal_id\":\"deal-1\",\"paid\":true}" --attach "$T/payer-leg.json" >/dev/null
 acc=$(as seller wait 5); [ "$(jq -r '.kind+" "+(.files|map(split("/")|last)|join(","))' <<<"$acc")" = "accept payer-leg.json" ] || fail "seller's view of the payer leg: $acc"
@@ -52,16 +57,18 @@ set +e; err=$(as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$T/
 [ "$rc" != 0 ] || fail "a delivery of a missing file exited 0"
 [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ] || fail "a missing delivery file is not one line: $err"
 grep -q '^mbx: cannot read sticker.png' <<<"$err" || fail "a missing delivery file is not a plain mbx line: $err"
-# A request with no deal key (a stray message from a buyer's agent) arriving while the deal is open reaches the seller as a plain
-# request with no deal_key, which the recipe ignores; the open deal is untouched and its delivery still goes out.
+# A request with no deal key (a stray message from a buyer's agent) arriving while the deal is open never reaches the seller's model:
+# its wait drops it (a log line only) and times out, and the open deal's delivery still goes out.
 curl -s -o /dev/null -X POST "http://127.0.0.1:$port/api/v1/messages" -H "Authorization: Bearer tok-buyer" -H "Content-Type: application/json" \
   -d '{"to":"urn:air:host39.org:personal:shop@agentboxnanda.org","requestType":"general","text":"stray test","idempotencyKey":"stray-1"}'
-stray=$(as seller wait 5); [ "$(jq -r '.kind' <<<"$stray")" = request ] && [ "$(jq -r '.constraints.deal_key // "none"' <<<"$stray")" = none ] && [ "$(jq -r .conversation <<<"$stray")" != "$conv" ] || fail "a keyless request did not arrive as a separate plain request: $stray"
+as seller wait 3 >/dev/null 2>&1 && rc=0 || rc=$?; [ "$rc" = 3 ] || fail "a keyless request reached the seller's wait (exit $rc)"
+[ "$(wc -l < "$T/seller/.devcon8/agentbox/dropped.log" 2>/dev/null | tr -d ' ')" = 1 ] || fail "the dropped keyless request is not one log line"
 echo '{"leg":"payee"}' > "$T/payee-leg.json"
 as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$STICKER" --attach "$T/payee-leg.json" >/dev/null
 d=$(as buyer wait 5)
 [ "$(jq -r '.kind+" "+.conversation+" "+.you_are' <<<"$d")" = "delivery $conv buyer" ] || fail "buyer's view of the delivery: $d"
 f=$(jq -r '.files[] | select(endswith("sticker.png"))' <<<"$d"); [ "$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$f")" = "$DIGEST" ] || fail "delivered bytes differ"
+[ "$(jq -r .sticker_matches_proposal <<<"$d")" = true ] || fail "the delivery does not say the sticker matches the proposal: $d"
 jq -e '.files | map(split("/")|last) | index("payee-leg.json")' <<<"$d" >/dev/null || fail "the delivery's payee leg was not saved: $d"
 as buyer confirm "$conv" "Received, thank you." >/dev/null || fail "the buyer's confirm was refused"
 c=$(as seller wait 5); [ "$(jq -r .kind <<<"$c")" = confirm ] || fail "seller got no confirm: $c"
