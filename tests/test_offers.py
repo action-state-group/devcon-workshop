@@ -162,6 +162,15 @@ class Offers(unittest.TestCase):
         self.assertLess(out.index(A), out.index(B))  # fox shop: published offer, staple, within cap, in both sources
 
     # #97: the buyer's sentence matches nothing in the Index; the seller listing query still finds the seller
+    def test_usd_price_is_printed_in_exact_dollars(self):
+        # Integer math: a float division printed 9007199254740993 cents as ...94 and overflowed on 10**312.
+        code = ("import importlib.machinery as m, importlib.util as u, sys\n"
+                "l = m.SourceFileLoader('offers', sys.argv[1]); sp = u.spec_from_loader('offers', l); mod = u.module_from_spec(sp); l.exec_module(mod)\n"
+                "for c in (50, 5, 100, 0, 9007199254740993, 10**312): print(mod.price_line({'price_minor': c, 'currency': 'USD'}))\n")
+        r = subprocess.run([sys.executable, "-I", "-c", code, OFFERS], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.split(), ["$0.50", "$0.05", "$1.00", "$0.00", "$90071992547409.93", "$1" + "0" * 310 + ".00"])
+
     def test_buyers_sentence_finds_a_seller_from_its_published_offer(self):
         Fake.extra = [{"identifier": URN + "idx@agentboxnanda.org", "displayName": "Devcon 8 workshop agent", **M({"offer": {"v": 0,
             "item": "digital fox sticker", "price": {"amount": 50, "unit": "usd_cent"}, "rail": "x402"}})}]

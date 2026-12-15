@@ -238,7 +238,8 @@ def price_line(o):
         return "price not published"
     if o["currency"] == "BTC":
         return f"{o['price_minor']} msat ({o['price_minor'] / 1000:g} sats)"
-    return f"${o['price_minor'] / 100:.2f}"
+    dollars, cents = divmod(o["price_minor"], 100)  # integer math: a float loses cents on a large amount
+    return f"${dollars}.{cents:02d}"
 
 
 def read_state():
