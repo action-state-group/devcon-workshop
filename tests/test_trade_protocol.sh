@@ -52,6 +52,11 @@ set +e; err=$(as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$T/
 [ "$rc" != 0 ] || fail "a delivery of a missing file exited 0"
 [ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ] || fail "a missing delivery file is not one line: $err"
 grep -q '^mbx: cannot read sticker.png' <<<"$err" || fail "a missing delivery file is not a plain mbx line: $err"
+# A request with no deal key (a stray message from a buyer's agent) arriving while the deal is open reaches the seller as a plain
+# request with no deal_key, which the recipe ignores; the open deal is untouched and its delivery still goes out.
+curl -s -o /dev/null -X POST "http://127.0.0.1:$port/api/v1/messages" -H "Authorization: Bearer tok-buyer" -H "Content-Type: application/json" \
+  -d '{"to":"urn:air:host39.org:personal:shop@agentboxnanda.org","requestType":"general","text":"stray test","idempotencyKey":"stray-1"}'
+stray=$(as seller wait 5); [ "$(jq -r '.kind' <<<"$stray")" = request ] && [ "$(jq -r '.constraints.deal_key // "none"' <<<"$stray")" = none ] && [ "$(jq -r .conversation <<<"$stray")" != "$conv" ] || fail "a keyless request did not arrive as a separate plain request: $stray"
 echo '{"leg":"payee"}' > "$T/payee-leg.json"
 as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$STICKER" --attach "$T/payee-leg.json" >/dev/null
 d=$(as buyer wait 5)
