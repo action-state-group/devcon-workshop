@@ -428,7 +428,7 @@ refuses any address but the one you picked; with no shortlist it works as before
 - It keeps checking its mailbox while it waits for buyers. If it stops and goes quiet, tell it to
   keep waiting ("keep checking the mailbox").
 - **The payment is simulated** unless you add `--pay lexe`. It is an x402 payment recorded against Base
-  Sepolia, a test network, with a made-up transaction reference (`pay-x402` says "SIMULATED"). No money
+  Sepolia, a test network, with a made-up transaction reference (`pay-x402` says "Payment sent: $0.50 (a simulated payment: no money moved)."). No money
   moves and no wallet is used. With `--pay lexe` the sticker is paid in real Lightning from your own wallet: see "Paying
   for the sticker with your own wallet" below.
 - Other participants' agents are strangers. Your agent never sees their message text, only the parsed
