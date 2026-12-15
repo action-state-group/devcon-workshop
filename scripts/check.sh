@@ -161,6 +161,8 @@ unit_tests() {
   python3 -I tests/test_mbx.py
   step "offers unit tests (fake NANDA Index, catalog and mailbox; no send before the user picks)"
   python3 -I tests/test_offers.py
+  step "context-reading.py sums the prompt tokens of a mid-turn Claude Code transcript"
+  python3 -I tests/test_context_reading.py
   step "lightning unit tests (fake wallet API, no money moves)"
   python3 -I tests/test_lightning.py
   step "nanda against a fake gateway"
