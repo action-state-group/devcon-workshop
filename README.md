@@ -425,6 +425,7 @@ refuses any address but the one you picked; with no shortlist it works as before
   the agent show you its card in the chat and seal your answer; say no and it holds. In the simulated trade the check can pass
   silently, with no card.
 - Ctrl-C: once stops the agent's turn, even while it waits on the mailbox, and you can type again. To end the run, press Ctrl-C twice at the empty prompt (the first prints "Press Ctrl+C again to exit", the second makes goose print "session closed"). About a second after "session closed" you are back at the shell prompt. If it still hangs, close the terminal and use `docker start -ai devcon8`.
+- Goose's context bar can read over 100% (for example "1.8M / 1M") with the Claude subscription. That number is not how full the agent's context is: Goose adds up every model call of the current turn, and a seller that keeps waiting for buyers is one long turn (upstream: [aaif-goose/goose#13573](https://github.com/aaif-goose/goose/issues/13573)). To keep that count low, each `mbx wait` call waits up to 240 s.
 - It keeps checking its mailbox while it waits for buyers. If it stops and goes quiet, tell it to
   keep waiting ("keep checking the mailbox").
 - **The payment is simulated** unless you add `--pay lexe`. It is an x402 payment recorded against Base

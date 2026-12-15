@@ -27,7 +27,7 @@ the sticker arrived; the seller delivers it in a new request that names the purc
   mbx deliver <conversation> <deal_id> <text> --attach sticker.png
                                                seller: send the item to that conversation's buyer
   mbx confirm <conversation> <text>            buyer: confirm (names your latest accept for you)
-  mbx wait [seconds]                           the next message, parsed (default 90 s; exit 3 on timeout)
+  mbx wait [seconds]                           the next message, parsed (default 240 s; exit 3 on timeout)
 """
 import base64, fcntl, hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
 
@@ -516,7 +516,11 @@ def attachments(kind, rest):
             p = rest[1]; name = os.path.basename(p)
             if name not in ATTACH.get(kind, set()):
                 die(f"a {kind} may carry only {sorted(ATTACH.get(kind, set()))}, not {name}", 2)
-            raw = open(p, "rb").read()
+            try:
+                with open(p, "rb") as fh:
+                    raw = fh.read()
+            except OSError as e:
+                die(f"cannot read {name}: {e.strerror or 'unreadable'}", 2)
             limit = MAX_STAPLE if name in CARD_FILES else MAX_FILE
             if len(raw) > limit:
                 die(f"{name} is over {limit} bytes", 2)
@@ -632,7 +636,7 @@ def main(argv):
                                                      "constraints": constraints, "idempotencyKey": f"deliver-{conv}-{deal_id}"})
         print(json.dumps({"sent": "delivery", "conversation": conv, "message_id": sent_id(r), "files": [f["name"] for f in files]}))
     elif cmd == "wait":
-        limit = int(argv[2]) if len(argv) > 2 else 90
+        limit = int(argv[2]) if len(argv) > 2 else 240
         cur_file = os.path.join(STATE, "cursor")
         end = time.time() + limit
         while True:

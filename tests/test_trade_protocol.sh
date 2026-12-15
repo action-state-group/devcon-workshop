@@ -47,6 +47,11 @@ if as buyer reply "$conv" accept "Paid." "{\"proposalId\":\"$prop2\",\"paid\":tr
 # The seller may not confirm (the real gateway's 409); mbx does not even offer it.
 if as seller confirm "$conv" "Delivered." 2>/dev/null; then fail "the seller could confirm"; fi
 if as seller reply "$conv" confirm "Delivered." 2>/dev/null; then fail "mbx reply sent a confirm"; fi
+# A delivery whose file is missing fails with one plain line, no traceback, and sends nothing.
+set +e; err=$(as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$T/nope/sticker.png" 2>&1 >/dev/null); rc=$?; set -e
+[ "$rc" != 0 ] || fail "a delivery of a missing file exited 0"
+[ "$(wc -l <<<"$err" | tr -d ' ')" = 1 ] || fail "a missing delivery file is not one line: $err"
+grep -q '^mbx: cannot read sticker.png' <<<"$err" || fail "a missing delivery file is not a plain mbx line: $err"
 echo '{"leg":"payee"}' > "$T/payee-leg.json"
 as seller deliver "$conv" deal-1 "Your fox sticker." --attach "$STICKER" --attach "$T/payee-leg.json" >/dev/null
 d=$(as buyer wait 5)
@@ -55,4 +60,9 @@ f=$(jq -r '.files[] | select(endswith("sticker.png"))' <<<"$d"); [ "$(python3 -c
 jq -e '.files | map(split("/")|last) | index("payee-leg.json")' <<<"$d" >/dev/null || fail "the delivery's payee leg was not saved: $d"
 as buyer confirm "$conv" "Received, thank you." >/dev/null || fail "the buyer's confirm was refused"
 c=$(as seller wait 5); [ "$(jq -r .kind <<<"$c")" = confirm ] || fail "seller got no confirm: $c"
-echo "ok   trade protocol: request with the deal key, offer, both agreements, paid accept with the payer leg, delivery with the payee leg, the buyer's confirm (seller may not confirm)"
+# A seller that cannot deliver tells the buyer with a cancel, and the buyer's wait returns it (the recipe's failed-delivery step).
+conv2=$(as buyer send shop@agentboxnanda.org "Another sticker, please." "{\"deal_key\":\"$KEY\"}" | jq -r .conversation)
+as seller wait 5 >/dev/null
+as seller reply "$conv2" cancel "the seller could not deliver" >/dev/null
+c=$(as buyer wait 5); [ "$(jq -r '.kind+" "+.conversation+" "+.you_are' <<<"$c")" = "cancel $conv2 buyer" ] || fail "the buyer was not told the delivery failed: $c"
+echo "ok   trade protocol: request with the deal key, offer, both agreements, paid accept with the payer leg, delivery with the payee leg, the buyer's confirm (seller may not confirm), a missing delivery file is one plain line, a failed delivery reaches the buyer as a cancel"

@@ -247,6 +247,22 @@ class Mbx(unittest.TestCase):
         self.bought("conv_2")
         mbx.parse(self.msg("proposal", {"files": [attach("history-staple.json", deep, encoding="zlib", b64=packed)]}, conv="conv_2"))
 
+    def test_an_unreadable_attachment_is_one_plain_line_not_a_traceback(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as r:
+            mbx.attachments("delivery", ["--attach", os.path.join(self.tmp.name, "nope", "sticker.png")])
+        self.assertEqual(r.exception.code, 2)
+        self.assertEqual(err.getvalue().strip(), "mbx: cannot read sticker.png: No such file or directory")
+
+    def test_wait_stays_under_the_tool_timeout(self):
+        # trader.yaml gives the developer extension 300 s per call; a longer wait is killed mid-call.
+        import re
+        recipe = open(os.path.join(HERE, "..", "agent", "recipes", "trader.yaml")).read()
+        tool_timeout = int(re.search(r"name: developer\n\s+timeout: (\d+)", recipe).group(1))
+        default = int(re.search(r"default (\d+) s", mbx.__doc__).group(1))
+        self.assertLess(default, tool_timeout)
+        self.assertIn(f"waits up to {default} s a call", recipe)
+
     def test_email_and_unknown_kinds_dropped(self):
         self.assertIsNone(mbx.parse(self.msg("email", {})))
         self.assertIsNone(mbx.parse(self.msg("request", {"channel": "email"})))
