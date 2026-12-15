@@ -427,17 +427,21 @@ def first_snapshot(conv):
             v = json.load(f)
     except (OSError, ValueError):
         return None
-    ok = isinstance(v, dict) and set(v) == {"content_digest", "offer_digest"} and all(isinstance(x, str) and HEX64.match(x) for x in v.values())
+    ok = (isinstance(v, dict) and set(v) == {"content_digest", "offer_digest", "price"}
+          and all(isinstance(v[k], str) and HEX64.match(v[k]) for k in ("content_digest", "offer_digest"))
+          and (v["price"] is None or (isinstance(v["price"], int) and not isinstance(v["price"], bool))))
     return v if ok else None
 
 
 def first_proposal(conv, c):
     """The first proposal's content_digest and offer_digest, kept write-once; True when this proposal says the
-    same, False when it differs, None for the first one (or one that names no digest)."""
+    same, False when it differs, None for the first one (or one that names no digest). It keeps the price too, so a
+    later proposal cannot ask for more."""
     mine = {k: c.get(k) for k in ("content_digest", "offer_digest")}
+    mine["price"] = c.get("price_cents", c.get("price_msat"))
     d = os.path.join(DEALS, conv)
     p = os.path.join(d, "first-proposal.json")
-    if not all(mine.values()):
+    if not all(mine.get(k) for k in ("content_digest", "offer_digest")):
         return False if os.path.exists(p) else None  # a later proposal that drops a digest is not the first one
     os.makedirs(d, mode=0o700, exist_ok=True)
     tmp = p + "." + uuid.uuid4().hex
@@ -480,7 +484,7 @@ def parse(m):
     if kind == "proposal" and out["you_are"] == "buyer":
         block_payment(conv)  # until this proposal is saved and checked, the last one's pass does not count
         same = first_proposal(conv, out["constraints"])
-        if same is not None:
+        if same is True or same is False:
             out["same_as_first_proposal"] = same  # the tool compares; the model only acts on the answer
     saved, refused = save_files(conv, kind, c.get("files", []), out["you_are"] == "buyer")
     invoice = out["constraints"].pop("invoice", None)
@@ -512,10 +516,18 @@ def parse(m):
         chk = offer_check(bought[conv], out["constraints"], saved, conv)
         if same is not None:
             # The pay commands refuse any mismatch in this file, with or without an offer the user picked.
-            chk = dict(chk or {}, digests="verified" if same else "mismatch")
+            chk = dict(chk or {}, digests="verified" if same is True else "mismatch")
         if chk:
-            # The model sees the labels (the digest verdict stays in the file the pay commands read; `same_as_first_proposal` is its word for it); the keys and digest `card open` checks against stay in the file.
-            out["offer_check"] = {k: v for k, v in chk.items() if not k.startswith("history_") and k != "digests"}
+                        # Only what needs the model: a mismatch (a changed digest has its own word, same_as_first_proposal) and the History
+            # label; the passing labels stay in the file, so there is nothing for it to read out.
+            shown = {}
+            bad = sorted(k for k, v in chk.items() if v == "mismatch" and not (k == "digests" and same is False))
+            if bad:
+                shown["mismatch"] = bad
+            if "history" in chk:
+                shown["history"] = chk["history"]
+            if shown:
+                out["offer_check"] = shown
             # `pay-x402` and `lightning pay` read this: they refuse a mismatch, a card not yet opened, and any other amount.
             save_json(os.path.join(DEALS, conv, "offer-check.json"), chk)
     if kind == "delivery":

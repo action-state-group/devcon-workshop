@@ -359,6 +359,13 @@ class Mbx(unittest.TestCase):
             f.write("{")
         self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], False)
 
+    def test_later_proposal_cannot_ask_for_more(self):
+        self.bought()
+        c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
+        mbx.parse(self.msg("proposal", c))
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c)))["same_as_first_proposal"], True)
+        self.assertIs(mbx.parse(self.msg("proposal", dict(c, price_cents=60)))["same_as_first_proposal"], False)
+
     def test_changed_digest_makes_the_offer_check_a_mismatch_the_pay_commands_refuse(self):
         self.bought()
         shop = "shop@agentboxnanda.org"
@@ -367,10 +374,10 @@ class Mbx(unittest.TestCase):
         c = {"deal_id": "d1", "content_digest": "ab" * 32, "offer_digest": "cd" * 32, "price_cents": 50}
         mbx.parse(self.msg("proposal", c))
         out = mbx.parse(self.msg("proposal", dict(c, content_digest="ee" * 32)))
-        self.assertNotIn("digests", out["offer_check"])  # the model never reads the label out
+        self.assertNotIn("offer_check", out)  # a changed digest has its own word, same_as_first_proposal; no label to read out
         with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
             self.assertEqual(json.load(f)["digests"], "mismatch")
-        self.assertNotIn("digests", mbx.parse(self.msg("proposal", dict(c)))["offer_check"])
+        self.assertNotIn("offer_check", mbx.parse(self.msg("proposal", dict(c))))
         with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
             self.assertEqual(json.load(f)["digests"], "verified")
         # with no offer picked at all, the pay commands still get the mismatch
@@ -525,7 +532,17 @@ class Mbx(unittest.TestCase):
         if staple_key is not None:
             files = [attach("history-staple.json", json.dumps({"staple": {"reply": {"responder": staple_key}}}).encode())]
         msg["constraints"] = dict(constraints, files=files)
-        return mbx.parse(msg)
+        out = mbx.parse(msg)
+        # The printed `offer_check` is short on purpose (see test_offer_check_prints_only_what_needs_the_model); these tests read
+        # the full labels from the file the pay commands read.
+        try:
+            with open(os.path.join(mbx.DEALS, "conv_1", "offer-check.json")) as f:
+                labels = json.load(f)
+        except FileNotFoundError:
+            return out
+        out["shown_offer_check"] = out.get("offer_check")
+        out["offer_check"] = {k: v for k, v in labels.items() if not k.startswith("history_") and k != "digests"}
+        return out
 
     LN = {"item": "digital fox sticker", "currency": "BTC", "price_minor": 400, "rail": "lightning",
           "history_staple": True, "history_key": "ed25519:abcdef0123"}
@@ -535,6 +552,14 @@ class Mbx(unittest.TestCase):
         out = self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")
         self.assertEqual(out["offer_check"], {"item": "claimed", "price": "verified", "rail": "verified", "amount": 400,
                                             "unit": "msat", "history": "claimed"})
+
+    def test_offer_check_prints_only_what_needs_the_model(self):
+        self.pick(self.LN)
+        out = self.proposal({"price_msat": 400}, staple_key="ed25519:abcdef0123")
+        self.assertEqual(out["shown_offer_check"], {"history": "claimed"})  # nothing passing to read out, History still shown
+        out = self.proposal({"price_msat": 900}, staple_key="ed25519:abcdef0123")
+        self.assertEqual(out["shown_offer_check"], {"mismatch": ["price"], "history": "claimed"})
+        self.assertEqual(out["offer_check"]["price"], "mismatch")  # the file keeps every label for the pay commands
 
     def test_offer_check_is_written_for_the_payment_gate(self):
         self.pick(self.LN)
