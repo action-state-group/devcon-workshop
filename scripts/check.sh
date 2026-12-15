@@ -156,7 +156,7 @@ unit_tests() {
   sc=$(shellcheck_bin)
   "$al" -shellcheck="$sc" .github/workflows/*.yml
   step "shellcheck $SHELLCHECK_VERSION"
-  "$sc" -x -e SC1091 bin/devcon8 bin/devcon8-entry lib/*.sh agent/bin/pay-x402 agent/bin/dealv1 tests/smoke.sh tests/goose-approve.sh tests/goose-cancel.sh tests/sim-payment.sh tests/s08-ci.sh tests/test_wallet.sh tests/mbx-net.sh tests/test_nanda.sh tests/test_nanda_offer.sh tests/test_offer_gate.sh tests/test_trade_protocol.sh tests/test_devcon8_text.sh tests/sim-buyer.sh tests/sim-lightning.sh tests/recipe-prompt.sh build/fetch.sh build/capsulectl.sh build/usb.sh scripts/check.sh .github/scripts/report-failure.sh
+  "$sc" -x -e SC1091 bin/devcon8 bin/devcon8-entry lib/*.sh agent/bin/pay-x402 agent/bin/dealv1 tests/smoke.sh tests/goose-approve.sh tests/goose-cancel.sh tests/sim-payment.sh tests/s08-ci.sh tests/test_wallet.sh tests/mbx-net.sh tests/test_nanda.sh tests/test_nanda_offer.sh tests/test_offer_gate.sh tests/test_trade_protocol.sh tests/test_devcon8_text.sh tests/test_seller_line.sh tests/sim-buyer.sh tests/sim-lightning.sh tests/recipe-prompt.sh build/fetch.sh build/capsulectl.sh build/usb.sh scripts/check.sh .github/scripts/report-failure.sh
   step "mbx unit tests"
   python3 -I tests/test_mbx.py
   step "offers unit tests (fake NANDA Index, catalog and mailbox; no send before the user picks)"
@@ -173,6 +173,8 @@ unit_tests() {
   bash tests/test_trade_protocol.sh
   step "what a participant reads first: help order, the invite prompt, the doctor verdict"
   bash tests/test_devcon8_text.sh
+  step "the seller's one-line sale and dealv1's short help"
+  bash tests/test_seller_line.sh
   step "self-test of the Studio path rule"
   self_test
 }

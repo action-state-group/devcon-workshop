@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dealv1: the workshop's x-deal-v1 sale steps, one command per step, so the agent never hand-writes v1 JSON.
 # Every command runs on the deal profile (`capsulectl --profile deal deal ...`) and keeps its files under
-# ~/deals/<conversation>/ (outgoing/ holds what the mailbox sends, incoming/ what mbx saved).
+# ~/deals/<conversation>/ (outgoing/ holds what the mailbox sends; what mbx saved sits directly in the conversation folder).
 #
 #   dealv1 key                                           your deal profile's public key (the buyer sends it with its request)
 #   dealv1 ref <conversation>                            the simulated x402 payment reference for this conversation
@@ -185,5 +185,12 @@ deliver)
   deal perform --deal "$id" --act deliver --check "$(jq -r .check_id "$dir/commit-check.json")" --observed other --out "$dir/outgoing/perform.json" >/dev/null \
     || die "could not seal the delivery"
   jq -nc '{delivered:true}' ;;
-*) sed -n '2,/^set -/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+help|-h|--help) # one line a command: the long header above stays in this file for people, not on an agent's screen
+  cat <<'USAGE'
+dealv1 key | ref <conv>
+seller: offer <conv> <buyer-key> <price_minor> <USD|BTC> --verbatim TEXT | agree-seller <conv> <file> | received <conv> <payer-leg> <amount> <fee> <ref-type> <ref> [network] | check <conv> [--price MINOR CUR] | deliver <conv>
+buyer: agree-buyer <conv> <offer.sent.json> <price_minor> <USD|BTC> --verbatim TEXT --shop ADDRESS --rail RAIL [--max MINOR] [--digest D] | keep <conv> <file>
+USAGE
+  ;;
+*) echo "dealv1: unknown command; run dealv1 help" >&2; exit 2 ;;
 esac
